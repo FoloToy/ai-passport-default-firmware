@@ -126,7 +126,7 @@ int ble_gatts_notify_custom(uint16_t conn, uint16_t handle, struct os_mbuf *m) {
 void ble_svc_gap_init(void) {}
 void ble_svc_gatt_init(void) {}
 int ble_svc_gap_device_name_set(const char *name) {
-  assert(!strcmp(name,pad_test?"Tideline-A12B":"001122aabbcc"));
+  assert(!strcmp(name,pad_test?"Passport-A12B":"001122aabbcc"));
   return 0;
 }
 int xTaskCreate(void (*fn)(void *), const char *name, unsigned stack, void *arg,
@@ -155,7 +155,7 @@ int64_t esp_timer_get_time(void) { return clock_ms * 1000; }
 int esp_read_mac(uint8_t *m,int type){assert(type==ESP_MAC_BT);memcpy(m,(uint8_t[]){2,3,4,5,0xa1,0x2b},6);return 0;}
 int ble_hs_id_set_rnd(const uint8_t *m){assert(m[0]==0x2b && m[5]==0xc2);return 0;}
 int ble_gap_adv_rsp_set_fields(const struct ble_hs_adv_fields *f){
- assert(f->name_is_complete && f->name_len==13 && !memcmp(f->name,"Tideline-A12B",13));scan_name++;return 0;
+ assert(f->name_is_complete && f->name_len==13 && !memcmp(f->name,"Passport-A12B",13));scan_name++;return 0;
 }
 int ble_gap_security_initiate(uint16_t conn){assert(conn==7);encrypted++;return 0;}
 int ble_gap_update_params(uint16_t conn,const struct ble_gap_upd_params *p){assert(conn==7&&p->itvl_min==12);return 0;}
@@ -203,7 +203,7 @@ static void pad_transport(void){
  struct ble_gap_event e={.type=BLE_GAP_EVENT_SUBSCRIBE,.subscribe={.conn_handle=7,.attr_handle=42,.cur_notify=1}};
  gap(&e,NULL);assert(pad_write(6,claim,3)!=0);assert(pad_write(7,claim,3)==0);
  p_pad_view_t v={0};p_pad_ble_poll(200,true,true,&v);
- assert(v.slot==2&&v.advertising&&!v.has_screen&&!strcmp(v.name,"Tideline-A12B"));
+ assert(v.slot==2&&v.advertising&&!v.has_screen&&!strcmp(v.name,"Passport-A12B"));
  assert(!memcmp(last_packet,(uint8_t[]){1,1,2,3|PAD_CAP_RACE|PAD_CAP_AXES},4));
  uint8_t line[]={16,55,'P','2'};assert(!pad_write(7,line,sizeof line));
  line[0]=17;line[2]='7';line[3]='0';assert(!pad_write(7,line,sizeof line));

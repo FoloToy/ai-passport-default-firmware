@@ -23,7 +23,7 @@ p_pad_drive_t p_pad_motion_sample(p_pad_motion_t *d,uint32_t ms,const float a[3]
                            .axes_valid=axes_valid,.roll=d->pose.roll,.pitch=d->pose.pitch};
 }
 const p_pad_profile_t p_pad_profiles[] = {
-    {"潮汐羽球", "Tideline"}, {"海湾竞速", "Tideline"}
+    {"潮汐羽球", "Passport"}, {"海湾竞速", "Passport"}
 };
 const unsigned p_pad_profile_count = sizeof p_pad_profiles / sizeof p_pad_profiles[0];
 

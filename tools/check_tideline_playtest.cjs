@@ -35,7 +35,7 @@ async function play(group, golden, slot) {
     };
     const output={writeValueWithResponse:async bytes=>emit(await command("W"+Buffer.from(bytes).toString("hex")))};
     const service={getCharacteristic:async id=>{assert([uuid(2),uuid(3)].includes(id));return id===uuid(2)?input:output;}};
-    const device={id:"fixture"+slot,name:"Tideline-1234",addEventListener:()=>{},removeEventListener:()=>{},
+    const device={id:"fixture"+slot,name:"Passport-1234",addEventListener:()=>{},removeEventListener:()=>{},
         gatt:{connected:true,disconnect(){this.connected=false;},connect:async()=>({
             getPrimaryService:async id=>{assert.equal(id,uuid(1));return service;}
         })}};

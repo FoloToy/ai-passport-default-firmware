@@ -18,7 +18,7 @@ async function run(){
         if(data[0]===1)claims.push([...data]);
         notify(await call("W"+Buffer.from(data).toString("hex")));
     }};
-    const device={id:"fixture",name:"Tideline-1234",addEventListener:()=>{},removeEventListener:()=>{},
+    const device={id:"fixture",name:"Passport-1234",addEventListener:()=>{},removeEventListener:()=>{},
         gatt:{connected:true,disconnect(){this.connected=false;},connect:async()=>({getPrimaryService:async()=>({
             getCharacteristic:async id=>id.startsWith("97c10002")?input:out
         })})}};

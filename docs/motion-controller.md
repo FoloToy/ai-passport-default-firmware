@@ -1,6 +1,6 @@
 # 体感手柄
 
-首页左下选择「体感手柄」，再选「潮汐羽球」。电脑 Chrome 或 Edge 打开试玩包里的 `Tideline-Club.html`，点「配对 P1」，选与手柄屏幕一致的 `Tideline-XXXX` 并确认系统配对。先平放手柄，网页显示「已配对 · 体感就绪」即可开始。双人比赛需要第二只 motion 版手柄，在同一球场配对 P2。iPad 可通过试玩包的 Mac 球场启动器接入。[官方试玩包与玩家指南](https://github.com/FoloToy/tideline-club/tree/1f9717a6e2e683e86a041968e39532b4c34e4bcd/playtest)
+首页左下选择「体感手柄」，再选「潮汐羽球」。电脑 Chrome 或 Edge 打开试玩包里的 `Tideline-Club.html`，点「配对 P1」，选与手柄屏幕一致的 `Passport-XXXX` 并确认系统配对。网页按蓝牙服务识别手柄，旧固件广播的 `Tideline-XXXX` 同样可以配对。先平放手柄，网页显示「已配对 · 体感就绪」即可开始。双人比赛需要第二只 motion 版手柄，在同一球场配对 P2。iPad 可通过试玩包的 Mac 球场启动器接入。[官方试玩包与玩家指南](https://github.com/FoloToy/tideline-club/tree/1f9717a6e2e683e86a041968e39532b4c34e4bcd/playtest)
 
 挥动设备击球。也可短按上、中、下键打左路、右路和中路。小屏显示球场回传的比分、发球方和接球提示，自己的分数排在前面。等待配对时按下键返回。配对后双击下键返回，球场随断开暂停。普通版进入手柄页可看到机型提示并用下键返回。
 

@@ -223,7 +223,7 @@ int main(int argc,char **argv){
   snprintf(name,sizeof name,"theme-%u-connected",theme);CAP(name,0);
   assert(has_text(scene,"小程序已连接")&&has_text(scene,"返回名片")&&has_text(scene,"取消"));
   m.focus=1;draw(d,&m,0,true);m.card_connection_dialog=false;
-  m.page=P_PAD_PLAY;m.pad_profile=1;m.sensor=P_SENSOR_READY;m.pad=(p_pad_view_t){.advertising=true,.name="Tideline-A7B2"};
+  m.page=P_PAD_PLAY;m.pad_profile=1;m.sensor=P_SENSOR_READY;m.pad=(p_pad_view_t){.advertising=true,.name="Passport-A7B2"};
   snprintf(name,sizeof name,"theme-%u-race-pair",theme);CAP(name,0);
   m.pad.slot=1;m.pad.mode=PAD_RACE_AXES;m.pad.has_screen=true;m.pad.screen=(pad_screen_t){.line={"BAY RUN / GARAGE","CAR","MID: ENTER"}};
   snprintf(name,sizeof name,"theme-%u-race-live",theme);CAP(name,0);
@@ -240,9 +240,9 @@ int main(int argc,char **argv){
   fresh(&m);m.theme=(p_theme_t)theme;m.page=P_HOME;m.focus=4;
   snprintf(name,sizeof name,"theme-%u-controller-home",theme);CAP(name,0);assert(has_text(scene,"体感手柄"));
   m.page=P_CONTROLLER;m.sensor=P_SENSOR_MISSING;draw(d,&m,0,true);assert(has_text(scene,"本功能仅支持 motion 版"));
-  m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;strcpy(m.pad.name,"Tideline-1234");m.pad.advertising=true;
+  m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;strcpy(m.pad.name,"Passport-1234");m.pad.advertising=true;
   snprintf(name,sizeof name,"theme-%u-pad-pair",theme);CAP(name,0);
-  assert(has_text(scene,"Tideline-1234")&&has_corner_return(scene));
+  assert(has_text(scene,"Passport-1234")&&has_corner_return(scene));
   m.pad.slot=2;m.pad_calibrated=true;m.pad.has_screen=true;
   strcpy(m.pad.screen.line[0],"P2 潮汐羽球");strcpy(m.pad.screen.line[1],"4 : 2");strcpy(m.pad.screen.line[2],"准备接球");
   snprintf(name,sizeof name,"theme-%u-pad-score",theme);CAP(name,0);
