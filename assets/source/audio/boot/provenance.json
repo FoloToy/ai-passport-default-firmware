@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/arraylee/ai-passport-xiaozhi-custom",
+  "release": "v2.1.0-xiaozhi.14",
+  "commit": "d531746c7cf0d5053f774e014f67568e6fde884a",
+  "asset_path": "components/platform/xiaozhi/startup_magicbox.adpcm",
+  "sample_rate": 16000,
+  "samples": 50502,
+  "duration_ms": 3156.375,
+  "encoded_bytes": 25251,
+  "encoded_sha256": "371746ec480327a1dc7af3c80be6757b6eefb532a9d01006695caf35f29c4b67",
+  "decoded_pcm_sha256": "bb12b55d538703b423cffa57dcc2a08643dac5dbb4f53cea505b5647c83023ba",
+  "decoded_pcm_fnv1a32": "86fc8962",
+  "original_mp3_sha256": "929469f31ae572ce42e70ec177f6edd41da52b6eb54049f11f8f9dbe23a2686e",
+  "format": {
+    "codec": "IMA ADPCM continuous mono stream",
+    "initial_predictor": 0,
+    "initial_index": 0,
+    "nibble_order": "low first",
+    "trailing_silence_samples": 1600
+  },
+  "license_note": "FoloToy brand startup asset, reused at explicit user request; reference attribution is preserved. No separate upstream sound license was supplied; attribution is not a new license grant."
+}

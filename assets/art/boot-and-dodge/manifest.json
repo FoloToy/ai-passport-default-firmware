@@ -1,0 +1,34 @@
+{
+  "format": "RGB565 / RGB565A8 (color plane then alpha plane)",
+  "reference_commit": "d531746c7cf0d5053f774e014f67568e6fde884a",
+  "source_hashes": {
+    "launcher-source.png": "19452a0bab44c525b4ac2045b32f5a7c4b72f04e1d3b61b60a6160c9653b72fd",
+    "nav-card-source.png": "3aa915df2bd3cd317309560d75bac2f02242bf11242e45dd56ddce5f408239c8"
+  },
+  "images": {
+    "nav_timer": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "aaca65c7eb0d747863b571b5722505083f4af3e6fdbde5ff1b6c5ccb90a58bf4"
+    },
+    "nav_room": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "7f9f68aadaf2d932992ff12f81e058cf712fd91f0f0626815558994876c56972"
+    },
+    "nav_video": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "da65f67824bca74d4c4aad63a9216cb7656bc6577660ebb245288ddb4cdb3d48"
+    },
+    "nav_card": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "f9d25aa7986e8ddae090ba14e3828f52494d2953866c15e38011477a72b721f8"
+    }
+  }
+}

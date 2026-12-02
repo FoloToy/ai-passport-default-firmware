@@ -1,0 +1,99 @@
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "passport_room_view.h"
+#include "passport_pad.h"
+#include "passport_answers.h"
+
+#define P_WORD_CAP 8192u
+#define P_WORD_BYTES (P_WORD_CAP / 8u)
+#define P_SAVE_CAP 2304u
+#define P_ANSWER_CAP 1024u
+
+typedef enum { P_HOME, P_FORTUNE, P_WORDS, P_WORD_CARD, P_WORD_STATS,
+ P_TIMER, P_TIMER_RESET, P_ALARM, P_CONTROLLER, P_MORE, P_VIDEO, P_GUIDE,
+ P_SETTINGS, P_ABOUT, P_NOTICES, P_ROOM, P_PEER, P_DUEL, P_BOOT,
+ P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_CARD,P_ALBUM,P_CARD_CONNECT,P_THEMES,P_INSTALLER,P_PAD_PLAY,P_UPDATE } p_page_t;
+typedef enum {P_THEME_CYBER,P_THEME_GREEN,P_THEME_PINK,P_THEME_COUNT} p_theme_t;
+typedef enum { P_UP, P_DOWN, P_OK } p_key_t;
+/* Physical order, NOT old BSP spelling: idx0/low ADC=TOP, idx1=physicalMIDDLE,
+ * idx2=physicalBOTTOM. Preserve P_UP/P_DOWN/P_OK values for room controller. */
+#define P_TOP P_UP
+#define P_MIDDLE P_DOWN
+#define P_BOTTOM P_OK
+typedef enum { P_PRESS, P_RELEASE, P_LONG } p_event_t;
+typedef enum { P_TIMER_IDLE, P_TIMER_RUNNING, P_TIMER_PAUSED, P_TIMER_DONE } p_timer_state_t;
+typedef enum { P_FOCUS, P_REST } p_phase_t;
+
+typedef struct {
+ p_page_t page;
+ uint8_t focus, home_focus;
+ p_theme_t theme;
+ bool album_has_photo,album_controls_visible;
+ uint8_t pad_profile, pad_key_plus_one;
+ uint64_t pad_center_at;
+ bool pad_calibrated,pad_exit_on_release,pad_center_due;
+ p_pad_view_t pad;
+ bool installer_failed;
+ bool card_connection_dialog,card_connection_notified;
+ /* Legacy study metadata is retained only for v1/v2/v3 save migration.
+  * No word catalog, pronunciation asset or study page is a v0.4 product route. */
+ uint16_t word_count, word_index, learn_cursor;
+ uint32_t catalog_id;
+ bool saved_only, meaning_visible;
+ uint8_t known[P_WORD_BYTES], saved[P_WORD_BYTES];
+ p_timer_state_t timer_state;
+ p_phase_t phase;
+ uint8_t duration_index; /* 0=15, 1=25, 2=45 min */
+ uint16_t focus_minutes,break_minutes; /* saved preferences1..120 /1..60 */
+ uint16_t timer_draft_focus_minutes,timer_draft_break_minutes,timer_edit_original;
+ uint32_t timer_cycle_ms; /* current round snapshot; setting changes apply NEXT round */
+ uint32_t remaining_ms, completed;
+ uint64_t deadline_ms, last_checkpoint_ms;
+ uint16_t answer_count;
+ p_fortune_t fortune;
+ bool tutorial_seen;
+ uint64_t unsupported_home_at;
+ p_sensor_status_t sensor;
+ uint64_t alarm_started_ms, next_ring_ms;
+ bool alarm_active, ring_pending, test_chime_pending;
+ uint8_t volume_index, brightness_index; /* volume0..4=0/25/50/75/100,5=95; brightness30/60/100 */
+ bool volume_user_set; /* v4 distinguishes an intentional50/mute from old defaults */
+ uint64_t last_input_ms;
+ bool display_off, display_dim, suppress_release[3], pressed[3];
+ bool dirty, storage_error, audio_error;
+ uint32_t revision;
+ p_room_view_t room;
+ p_room_action_t room_action;
+ uint32_t legacy_best; /* Preserve bytes 40..43 of older saves on upgrade. */
+ bool boot_visible, boot_sound_pending;
+ uint64_t boot_started_ms;
+} p_model_t;
+
+uint8_t p_volume_percent(const p_model_t *m);
+void p_init(p_model_t *m, uint16_t word_count, uint32_t catalog_id, uint16_t answer_count, uint64_t now);
+/* Cold boot is opt-in after loading settings. Clock/audio begin at first frame. */
+void p_boot_begin(p_model_t *m);
+void p_boot_visible(p_model_t *m, uint64_t now);
+bool p_key_from_bsp_index(unsigned index,p_key_t *out);
+bool p_key_from_adc_mv(int millivolts,p_key_t *out);
+void p_model_pad_view(p_model_t *m, const p_pad_view_t *view);
+void p_model_shake(p_model_t *m,unsigned active_ms,uint32_t random,uint64_t now);
+/* UI-only BLE connection notification; never changes the mini-program protocol. */
+void p_card_connection_state(p_model_t *m,bool connected);
+void p_input(p_model_t *m, p_key_t key, p_event_t event, uint64_t now, uint32_t random_value);
+void p_tick(p_model_t *m, uint64_t now);
+void p_back(p_model_t *m, uint64_t now);
+unsigned p_menu_count(const p_model_t *m);
+bool p_is_known(const p_model_t *m, unsigned index);
+bool p_is_saved(const p_model_t *m, unsigned index);
+unsigned p_known_count(const p_model_t *m);
+unsigned p_saved_count(const p_model_t *m);
+uint32_t p_remaining(const p_model_t *m, uint64_t now);
+uint32_t p_phase_duration(const p_model_t *m);
+uint32_t p_crc32(const void *data, size_t length);
+size_t p_save_encode(const p_model_t *m, uint32_t sequence, uint64_t now, uint8_t *out, size_t cap);
+bool p_save_decode(p_model_t *m, const uint8_t *data, size_t length, uint64_t now, uint32_t *sequence);
+/* Returns 0/1 for chosen slot, -1 if neither is valid; leaves model defaults on failure. */
+int p_save_restore(p_model_t *m, const uint8_t *a, size_t a_len, const uint8_t *b, size_t b_len, uint64_t now, uint32_t *sequence);

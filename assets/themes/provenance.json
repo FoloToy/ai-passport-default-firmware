@@ -1,0 +1,18 @@
+{
+  "tool": "Built-in imagegen",
+  "purpose": "Native 240x320 theme study for Tech Green and Girl Pink",
+  "reference": "assets/screens-v051/ui-update.png",
+  "generated_image": "assets/themes/theme-design-reference.png",
+  "sha256": "f32643305285d72169872b71287e05d751b1fd7bf2d8540f5ec49728b905a3e1",
+  "implementation": "Native LVGL with reference-matched illustrated books, rounded outlined/gradient cards and antialiased vector icons; updated in v0.6.2-preview.1.",
+  "theme_names": [
+    "赛博朋克",
+    "科技绿",
+    "少女粉"
+  ],
+  "fonts": "Existing native LXGW WenKai 20/24/32/64 px; no font changes to device configuration.",
+  "photos_and_protocol": "Original mini-program photograph and QR payload bytes unchanged.",
+  "current_reference": "assets/themes/v062/user-reference.png",
+  "current_artwork": "assets/themes/v062/packing.json",
+  "current_implementation_notes": "assets/themes/v062/README.md"
+}

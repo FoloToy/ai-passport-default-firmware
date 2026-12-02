@@ -1,0 +1,16 @@
+{
+  "repository": "https://github.com/FoloToy/folo-ai-passport-miniprogram",
+  "revision": "a40f8ec4e4a12ffc08eccaf75c9f5a1c2d4d1f0a",
+  "sources": {
+    "utils/traeCardBle.js": "77ed1c50aacf314ae4197adae3eccfb8dab053eee8f1f0929e1823061e71c294",
+    "utils/avatarPng.js": "f076b0f42e076f17d79d5cf7bd4e328fb8680c62145e8560be4041e651387171",
+    "utils/deviceCharacters.js": "55476aa6495617a349f85a0b9ccffd47626110d740af3a031f1a8d0a96dc11d5",
+    "pages/studio/studio.js": "28a50a54dfd4147314267a7633e315a91125431eec2ed06cb51b0fa087687eeb"
+  },
+  "copied_files": [
+    "utils/traeCardBle.js",
+    "utils/avatarPng.js",
+    "utils/deviceCharacters.js"
+  ],
+  "purpose": "Exact client utility snapshots for local compatibility tests; no mini-program upload or publication; not re-licensed by this fixture."
+}

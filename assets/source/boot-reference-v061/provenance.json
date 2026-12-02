@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/arraylee/ai-passport-xiaozhi-custom",
+  "commit": "057bc9cf76e492e2f481a1b32738d8f70ee49c8d",
+  "files": {
+    "components/ui/presentation/src/ui_boot.c": {
+      "sha256": "2cb6d3c4892104bb8f74fe9678bbc1542fc377975500d1cffb2ac2e4a2bcfd79",
+      "file": "assets/source/boot-reference-v061/ui_boot.c"
+    },
+    "components/ui/presentation/src/boot_logo.inc": {
+      "sha256": "5be3f75126d2b2539ea2b2e757339ee6c1883c4018e58cf7a9757a3500fc078d",
+      "file": "assets/source/boot-reference-v061/boot_logo.inc"
+    }
+  }
+}

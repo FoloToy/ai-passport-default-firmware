@@ -1,0 +1,19 @@
+{
+  "compared_with": "v0.6.1-preview.2 shipped source zip",
+  "unchanged": {
+    "main/passport_model.c": true,
+    "main/passport_answers.c": true,
+    "main/passport_dodge.c": true,
+    "main/passport_audio.c": true,
+    "main/passport_card_ble.c": true,
+    "main/passport_card_protocol.c": true,
+    "main/passport_storage.c": true,
+    "main/passport_power.c": true,
+    "main/passport_boot_audio.c": true,
+    "main/passport_boot_audio_data.c": true,
+    "main/passport_boot_art.inc": true,
+    "assets/content/answers.json": true,
+    "main/passport_content.c": true,
+    "partitions.csv": true
+  }
+}

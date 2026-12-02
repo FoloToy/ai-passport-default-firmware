@@ -1,0 +1,95 @@
+{
+  "source": "FoloToy/folo-ai-passport-firmware-demo · assets/avatars",
+  "mini_program_source": "FoloToy/folo-ai-passport-miniprogram · assets/trae-avatars",
+  "note": "Original eight FoloToy default-demo PNGs; fixed 256-color palette conversion, no generated replacement. Source files preserved. Palette quantization may change pixel colors slightly.",
+  "items": [
+    {
+      "name": "avatar-01",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "665dd1e49c22612d4439bc41cc57080bb4a6c16d916764b171ac2c1e70be6dd3",
+      "converted_sha256": "ed22b38fe538fdb60bf28acf7b5a664796b9f2f66c643e4e5371c1f3a9020019"
+    },
+    {
+      "name": "avatar-02",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "d55d827f6dd61bbeadf062e4f018f9c45a8a54d0db0a51315887136be0b502df",
+      "converted_sha256": "34c4597e7dae593ce1c858900b867844fed05dfff137d240973c9dad5aa18baf"
+    },
+    {
+      "name": "avatar-03",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "6214a4b3a88473bc71ce2e551ad3022ba84399c652031c357f891d76061535bf",
+      "converted_sha256": "c29c0527f50427b72255d0af049198cc3a80ccb37281026817be682f31faab82"
+    },
+    {
+      "name": "avatar-04",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "039ca0a792a03d89b47112b411d9a1ccb4250b14d5ad6fa00e6e9f9be7491e0a",
+      "converted_sha256": "771605f77a9ff0d21a2a900ee0c5484676dbc7610de594bac35482596b25992b"
+    },
+    {
+      "name": "avatar-05",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "39c1f58aa5be497ee0f71d7f1c8c5405c29d29d94f23bf7e0eb5a78f6f89a2cc",
+      "converted_sha256": "649a622ae6b3baa83f82bc85c1ce5dd1ba372120ad962ad776893ad9a9ba7cea"
+    },
+    {
+      "name": "avatar-06",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "25412f587c5885fb9e1f44886bef66fc00ac823e40e5fd1419119e806e37ebda",
+      "converted_sha256": "83721da72b84de1bfa8d4d41188472f06778bac4c6d83add2c50031e58fdb92e"
+    },
+    {
+      "name": "avatar-07",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "e46d73743028c32f0db6575c74ce067c2180074e123d367d3881e9cabc167b26",
+      "converted_sha256": "642a172d67033072475fc38b269b4ef6c8c137dd67bc27bce868d3810a5d3e13"
+    },
+    {
+      "name": "avatar-08",
+      "size": [
+        96,
+        156
+      ],
+      "format": "LVGL I8, 256 BGRA palette entries then 14976 indexes",
+      "bytes": 16000,
+      "source_sha256": "e278a0f5f8947679a391884db74a9ae7149258b6691cefd2ae0e8440061a7803",
+      "converted_sha256": "e28d9762440da398d8f972cd8e2b807c86a155c791797c7094db4eef15775d6a"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "client_revision": "a40f8ec4e4a12ffc08eccaf75c9f5a1c2d4d1f0a",
+  "purpose": "Recorded bytes from unmodified real client, not hand-authored frames; live tests rerun the client instead of replaying this file.",
+  "writes": [
+    {
+      "case": "standard-profile",
+      "hex": "010152007b226e69636b6e616d65223a22e69e97"
+    },
+    {
+      "case": "standard-profile",
+      "hex": "e5b08fe891b5222c227469746c65223a22e4baa7"
+    },
+    {
+      "case": "standard-profile",
+      "hex": "e59381e8aebee8aea1e5b888222c22696e74726f"
+    },
+    {
+      "case": "standard-profile",
+      "hex": "223a22e68a8ae5a5bde5a587e5b8a6e588b0e8ba"
+    },
+    {
+      "case": "standard-profile",
+      "hex": "abe8beb9227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "010114007b226e616d65223a22e591a8e58d9ae58d9a227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3031227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3032227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3033227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3034227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3035227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3036227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3037227d"
+    },
+    {
+      "case": "trae-name-and-eight-builtin-avatars",
+      "hex": "01011b007b226176617461725f6e616d65223a226176617461722d3038227d"
+    }
+  ]
+}
