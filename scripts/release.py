@@ -152,8 +152,8 @@ def source_files(root,prefix,output_dir):
             if rel.startswith('assets/art/') and (name.startswith(('words_','nav_words.')) or name=='words.png'):continue
             if path.is_symlink() or name in {'sdkconfig','sdkconfig.old','.DS_Store'}:continue
             if name.startswith('.') and name!='.gitignore':continue
-            # Synthetic, generated NVS fixture; no device backup or real identity is collected.
-            if rel=='host_test/card_fixtures/identity.bin':
+            # Explicit binary fixtures used by the public regression suite.
+            if rel in {'host_test/card_fixtures/identity.bin','assets/audio/chime.pcm'}:
                 files[prefix+'/'+rel]=path.read_bytes();continue
             if path.suffix.lower() in EXCLUDED_SUFFIXES:continue
             if (path.suffix.lower() not in ALLOWED_SUFFIXES and

@@ -124,6 +124,7 @@ class ReleaseTests(unittest.TestCase):
             'main/main.c':b'int main(void) {return 0;}\n',
             'assets/source/audio/boot/startup_magicbox.adpcm':b'compressed source fixture',
             'assets/source/audio/boot/magicbox-open.mp3':b'original source fixture',
+            'assets/audio/chime.pcm':b'synthetic bell',
             '.cache/upstream.csv':b'huge private cache',
             'host_test/mini_program_compat/client/traeCardBle.js':b'local-only client fixture',
             '.venv/private.txt':b'private',
@@ -180,6 +181,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertTrue(any(n.endswith('/assets/source/audio/boot/startup_magicbox.adpcm') for n in names))
             self.assertTrue(any(n.endswith('/assets/source/audio/boot/magicbox-open.mp3') for n in names))
             self.assertFalse(any(n.endswith('/client/traeCardBle.js') for n in names))
+            self.assertTrue(any(n.endswith('/assets/audio/chime.pcm') for n in names))
             for forbidden in ['/.cache/','/.venv/','/node_modules/','/.git/','/.DS_Store','/build/','/build-host/','main.o','/sdkconfig']:
                 self.assertFalse(any(forbidden in n for n in names), forbidden)
         first={p.name:p.read_bytes() for p in out.iterdir() if p.is_file()}
