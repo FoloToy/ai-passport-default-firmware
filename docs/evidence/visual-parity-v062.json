@@ -1,0 +1,62 @@
+{
+  "native_dimensions": [
+    240,
+    320
+  ],
+  "matches_previous_cyber_and_boot": [
+    "00-boot-0650.png",
+    "00-boot-1300.png",
+    "00-boot-1950.png",
+    "00-boot-2600.png",
+    "00-boot-3150.png",
+    "00-boot-start.png",
+    "00-boot.png",
+    "theme-0-01-home.png",
+    "theme-0-02-answers.png",
+    "theme-0-04-card.png",
+    "theme-0-05-album-empty.png",
+    "theme-0-09-timer.png",
+    "theme-0-10a-timer-settings.png",
+    "theme-0-10b-focus.png",
+    "theme-0-10c-break.png",
+    "theme-0-11-reset.png",
+    "theme-0-12-alarm.png",
+    "theme-0-13-game.png",
+    "theme-0-14-more.png",
+    "theme-0-15-video.png",
+    "theme-0-16-guide.png",
+    "theme-0-17-settings.png",
+    "theme-0-18-themes.png",
+    "theme-0-21-room-empty.png",
+    "theme-0-23-peer.png",
+    "theme-0-24-rps-wait.png",
+    "theme-0-answer-prompt.png",
+    "theme-0-answer-revealed.png",
+    "theme-0-boot.png",
+    "theme-0-card-connect.png",
+    "theme-0-card-synced.png",
+    "theme-0-connected.png",
+    "theme-0-game.png",
+    "theme-0-turn-0.png",
+    "theme-0-turn-1.png",
+    "theme-0-turn-2.png",
+    "theme-0-turn-3.png",
+    "theme-0-turn-4.png",
+    "theme-0-turn-5.png",
+    "theme-0-turn-6.png",
+    "theme-1-boot.png",
+    "theme-2-boot.png"
+  ],
+  "changed_screens": [
+    "Tech Green home and answer book",
+    "Girl Pink home and answer book",
+    "theme palettes and rounded panel treatment"
+  ],
+  "reference": "assets/themes/v062/user-reference.png",
+  "render_checks": [
+    "GAME48K free=25104 largest=24856 used=21720",
+    "Native 240x320: 384 answers, 150 countdown and 4000 active game frames. Real glyphs, bounds, photo leases, visible exits, stable live objects. LVGL free=32928/49152; running=25104; max_used=21720.",
+    "Incremental/full redraw comparisons: 701 exact matches; minimum UI heap free=25032/49152."
+  ],
+  "physical_device_acceptance": false
+}

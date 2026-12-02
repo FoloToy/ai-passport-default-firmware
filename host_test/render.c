@@ -1,0 +1,266 @@
+#include "passport_ui.h"
+#include "passport_content.h"
+#include "passport_play_art.h"
+#include "ui_card_fixture.h"
+#include "lvgl.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static unsigned char pixels[240*320*3],incremental[240*320*3];
+static unsigned no_trail_checks;
+static size_t lowest_ui_free=SIZE_MAX;static uint16_t buffer[240*20];
+static bool has_text(lv_obj_t *o,const char *v){
+ if(lv_obj_check_type(o,&lv_label_class)&&!strcmp(lv_label_get_text(o),v))return true;
+ for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)if(has_text(lv_obj_get_child(o,(int)i),v))return true;
+ return false;
+}
+static bool has_corner_return(lv_obj_t *scene) {
+ for(uint32_t i=0;i<lv_obj_get_child_count(scene);i++){
+  lv_obj_t *o=lv_obj_get_child(scene,(int)i);
+  if(lv_obj_check_type(o,&lv_label_class)&&!strcmp(lv_label_get_text(o),"返回")){
+   lv_area_t a;lv_obj_get_coords(o,&a);return a.x1<24&&a.x2<85&&a.y2<68;
+  }
+ }
+ return false;
+}
+static void fortune_jar_bounds(lv_obj_t *scene) {
+ bool found=false;
+ for(uint32_t i=0;i<lv_obj_get_child_count(scene);i++){
+  lv_obj_t *o=lv_obj_get_child(scene,(int)i);
+  if(!lv_obj_check_type(o,&lv_image_class)||lv_obj_get_width(o)!=100)continue;
+  lv_area_t a;lv_obj_get_coords(o,&a);
+  assert(a.x1>=17&&a.x2<=222&&a.y1>=75&&a.y2<258);
+  assert(lv_obj_get_height(o)==145);found=true;
+ }
+ assert(found&&"Simple themes need the illustrated fortune jar, not a flat placeholder");
+}
+static const unsigned char *pixel_at(int x,int y){return pixels+3*(240*y+x);}
+static void flush(lv_display_t *d,const lv_area_t *a,uint8_t *p){
+ for(int y=a->y1;y<=a->y2;y++)for(int x=a->x1;x<=a->x2;x++){
+  unsigned v=(unsigned)p[0]|(unsigned)p[1]<<8;p+=2;assert(x>=0&&x<240&&y>=0&&y<320);
+  unsigned i=(unsigned)(y*240+x)*3;pixels[i]=(v>>11)*255/31;pixels[i+1]=((v>>5)&63)*255/63;pixels[i+2]=(v&31)*255/31;
+ } lv_display_flush_ready(d);
+}
+static void draw(lv_display_t *d,p_model_t *m,uint64_t now,bool force){
+ p_ui_render(m,86,now,force);lv_refr_now(d);assert(p_ui_audit());assert(lv_mem_test()==LV_RESULT_OK);
+ lv_mem_monitor_t usage;lv_mem_monitor(&usage);if(usage.free_size<lowest_ui_free)lowest_ui_free=usage.free_size;assert(usage.free_size>8000);
+}
+static void no_trail(lv_display_t *d,lv_obj_t *scene){
+ memcpy(incremental,pixels,sizeof pixels);lv_obj_invalidate(scene);lv_refr_now(d);
+ if(memcmp(incremental,pixels,sizeof pixels)){
+  for(unsigned i=0;i<sizeof pixels;i++)if(incremental[i]!=pixels[i]){fprintf(stderr,"Stale pixel at %u,%u channel%u: %u != %u\n",i/3%240,i/3/240,i%3,incremental[i],pixels[i]);break;}
+  assert(!"Incremental render differs from full redraw");
+ }
+ no_trail_checks++;
+}
+static void full_photo_pixels(void){
+ p_card_image_t im;assert(p_card_photo_acquire(&im)&&im.width==240&&im.height==320);
+ const uint16_t *src=(const uint16_t*)im.pixels;
+ for(unsigned i=0;i<240*320;i++){
+  unsigned v=src[i];assert(pixels[3*i]==(v>>11)*255/31&&pixels[3*i+1]==((v>>5)&63)*255/63&&pixels[3*i+2]==(v&31)*255/31);
+ }
+ p_card_photo_release(im.generation);
+}
+static void save_pixels(const char *dir,const char *name){
+ char path[1024];snprintf(path,sizeof path,"%s/%s.ppm",dir,name);
+ FILE *f=fopen(path,"wb");assert(f);fprintf(f,"P6\n240 320\n255\n");assert(fwrite(pixels,1,sizeof pixels,f)==sizeof pixels);fclose(f);
+}
+static void shot(lv_display_t *d,const char *dir,const char *name,p_model_t *m,uint64_t now){
+ draw(d,m,now,true);save_pixels(dir,name);
+}
+static lv_obj_t *boot_wordmark(lv_obj_t *o){
+ if(lv_obj_check_type(o,&lv_image_class)&&lv_obj_get_width(o)==144&&lv_obj_get_height(o)==31)return o;
+ for(uint32_t i=0;i<lv_obj_get_child_count(o);i++){lv_obj_t *found=boot_wordmark(lv_obj_get_child(o,(int)i));if(found)return found;}
+ return NULL;
+}
+static void plain_boot_pixels(unsigned age){
+ int top=-31+(int)(175*(age<2600?age:2600)/2600);
+ for(int y=0;y<320;y++)for(int x=0;x<240;x++)if(x<48||x>=192||y<top||y>=top+31){
+  const unsigned char *p=pixel_at(x,y);assert(p[0]==0&&p[1]==0&&p[2]==0);
+ }
+}
+static void fresh(p_model_t *m){p_init(m,0,0,(uint16_t)p_answer_count,0);}
+#define CAP(name,at) shot(d,argv[1],name,&m,at)
+int main(int argc,char **argv){
+ assert(argc==2||argc==3);lv_init();lv_display_t *d=lv_display_create(240,320);assert(d);
+ lv_display_set_color_format(d,LV_COLOR_FORMAT_RGB565);lv_display_set_buffers(d,buffer,NULL,sizeof buffer,LV_DISPLAY_RENDER_MODE_PARTIAL);
+ lv_display_set_flush_cb(d,flush);p_ui_init();bool boot_only=argc==3&&!strcmp(argv[2],"--boot-only");if(!boot_only)assert(p_ui_content_glyphs());
+ FILE *alphabet=fopen(PASSPORT_ACCEPTED_ALPHABET,"rb");assert(alphabet);
+ static char alphabet_text[32000];size_t alphabet_len=fread(alphabet_text,1,sizeof(alphabet_text)-1,alphabet);assert(feof(alphabet)&&alphabet_len>18000);fclose(alphabet);
+ if(!boot_only)assert(p_ui_profile_glyphs(alphabet_text));p_model_t m;fresh(&m);
+ if(argc==3&&!strcmp(argv[2],"--first-run")){
+  const char *notice="本功能仅支持 motion 版";
+  for(unsigned theme=0;theme<P_THEME_COUNT;theme++){
+   char name[80];m.theme=(p_theme_t)theme;m.page=P_FORTUNE;m.focus=0;
+   m.fortune.tutorial=true;m.fortune.revealed=false;m.fortune.progress_ms=0;m.sensor=P_SENSOR_READY;
+   snprintf(name,sizeof name,"theme-%u-first-fortune",theme);CAP(name,0);
+   lv_obj_t *scene=lv_obj_get_child(lv_screen_active(),0);
+   assert(!has_text(scene,"返回")&&!has_text(scene,"进入首页")&&!has_text(scene,"0.0 / 2.0")&&has_text(scene,"摇一摇抽签"));
+   p_model_shake(&m,950,0,1000);
+   snprintf(name,sizeof name,"theme-%u-first-shaking",theme);CAP(name,1000);
+   assert(!has_text(scene,"0.9 / 2.0")&&!has_text(scene,"进入首页"));
+   memcpy(incremental,pixels,sizeof pixels);
+   p_tick(&m,1800);draw(d,&m,1800,false);
+   assert(m.fortune.progress_ms==950 && !memcmp(incremental,pixels,sizeof pixels));
+   m.sensor=P_SENSOR_MISSING;snprintf(name,sizeof name,"theme-%u-first-standard",theme);CAP(name,0);
+   assert(has_text(scene,notice)&&!has_text(scene,"0.0 / 2.0")&&!has_text(scene,"返回")&&!has_text(scene,"进入首页"));
+   for(unsigned i=0;i<lv_obj_get_child_count(scene);i++){
+    lv_obj_t *o=lv_obj_get_child(scene,(int)i);
+    if(lv_obj_check_type(o,&lv_label_class)&&!strcmp(lv_label_get_text(o),notice)){
+     lv_area_t area;lv_obj_get_coords(o,&area);
+     assert(lv_obj_get_height(o)==lv_obj_get_style_text_font(o,0)->line_height&&area.y2<288);
+    }
+   }
+   m.sensor=P_SENSOR_READY;m.fortune.revealed=true;
+   snprintf(name,sizeof name,"theme-%u-first-result",theme);CAP(name,0);
+   assert(!has_text(scene,"返回")&&has_text(scene,"进入首页")&&has_text(scene,"再抽一次"));
+   m.fortune.tutorial=false;m.fortune.revealed=false;m.sensor=P_SENSOR_MISSING;
+   snprintf(name,sizeof name,"theme-%u-standard-fortune",theme);CAP(name,0);
+   assert(has_corner_return(scene)&&!has_text(scene,"进入首页")&&has_text(scene,notice));
+  }
+  lv_deinit();puts("First launch and daily entry validated in three themes.");return 0;
+ }
+ if(argc==3&&!strcmp(argv[2],"answers-only")){
+  m.page=P_FORTUNE;m.sensor=P_SENSOR_READY;CAP("02-fortune",0);
+  lv_obj_t *answer_scene=lv_obj_get_child(lv_screen_active(),0);assert(has_corner_return(answer_scene));
+  assert(has_text(answer_scene,"先想好你的问题"));m.fortune.revealed=true;CAP("03-fortune-result",0);
+  unsigned longest=0;
+  for(unsigned i=0;i<p_answer_count;i++){
+   m.fortune.index=i;draw(d,&m,0,true);
+   if(strlen(p_answers[i])>strlen(p_answers[longest]))longest=i;
+  }
+  m.fortune.index=(uint16_t)longest;CAP("03d-answer-longest",0);
+  lv_mem_monitor_t mem;lv_mem_monitor(&mem);assert(mem.free_size>10000);
+  printf("Answer-only native240x320: %u fortune slips, all glyphs/bounds, only header return. Free=%lu/49152.\n",p_answer_count,(unsigned long)mem.free_size);
+  lv_deinit();return 0;
+ }
+ p_boot_begin(&m);CAP("00-boot-start",0);plain_boot_pixels(0);
+ lv_obj_t *mark=boot_wordmark(lv_screen_active());assert(mark);lv_area_t mark_area;lv_obj_get_coords(mark,&mark_area);
+ assert(mark_area.x1==48&&mark_area.y1==-31); /* complete upstream travel, not28px drift */
+ p_boot_visible(&m,0);
+ lv_obj_t *scene=lv_obj_get_child(lv_screen_active(),0);lv_obj_t *first=lv_obj_get_child(scene,0);
+ for(unsigned i=1;i<=100;i++){
+  draw(d,&m,i*33,false);assert(lv_obj_get_child(scene,0)==first);
+  if(boot_only){char frame[40];snprintf(frame,sizeof frame,"boot-frame-%03u",i);save_pixels(argv[1],frame);}
+ }
+ const unsigned boot_at[]={650,1300,1950,2600,3150};
+ for(unsigned i=0;i<5;i++){
+  char name[64];snprintf(name,sizeof name,"00-boot-%04u",boot_at[i]);CAP(name,boot_at[i]);plain_boot_pixels(boot_at[i]);
+  mark=boot_wordmark(lv_screen_active());assert(mark);lv_obj_get_coords(mark,&mark_area);
+  assert(mark_area.x1==48&&mark_area.y1==-31+(int)(175*(boot_at[i]<2600?boot_at[i]:2600)/2600));
+ }
+ CAP("00-boot",2700);if(boot_only){lv_mem_monitor_t boot_mem;lv_mem_monitor(&boot_mem);printf("Boot100stableframes+6positions;LVGL max_used=%lu free=%lu\n",(unsigned long)boot_mem.max_used,(unsigned long)boot_mem.free_size);
+ fresh(&m);m.page=P_SETTINGS;CAP("17-settings-95",0);assert(has_text(scene,"音量  95%"));
+ lv_deinit();return 0;}fresh(&m);
+ const p_page_t pages[]={P_HOME,P_FORTUNE,P_CARD,P_ALBUM,P_TIMER,P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_TIMER_RESET,P_ALARM,P_CONTROLLER,P_MORE,P_VIDEO,P_GUIDE,P_SETTINGS,P_THEMES,P_ROOM,P_PEER,P_DUEL,P_INSTALLER};
+ const char *names[]={"01-home","02-fortune","04-card","05-album-empty","09-timer","10a-timer-settings","10b-focus","10c-break","11-reset","12-alarm","13-controller","14-more","15-video","16-guide","17-settings","18-themes","21-room-empty","23-peer","24-duel-rules","40-install-opening"};
+ p_card_info_t card={.ready=true,.ble_ready=true};fixture_card(card);
+ for(unsigned i=0;i<sizeof pages/sizeof *pages;i++){
+  m.page=pages[i];m.focus=0;m.sensor=P_SENSOR_READY;m.timer_draft_focus_minutes=25;m.timer_draft_break_minutes=5;
+  CAP(names[i],0);if(pages[i]!=P_HOME)assert(has_corner_return(scene));
+  for(unsigned j=0;j<p_menu_count(&m);j++){m.focus=j;draw(d,&m,0,true);}
+ }
+ m.page=P_CARD;m.focus=0;snprintf(card.name,sizeof card.name,"星际旅行者");snprintf(card.avatar_name,sizeof card.avatar_name,"avatar-01");
+ snprintf(card.title,sizeof card.title,"像素画师");snprintf(card.intro,sizeof card.intro,"收集沿途的星光");card.connected=true;fixture_card(card);CAP("06-card-synced",0);
+ assert(has_text(scene,card.name)&&has_text(scene,card.title)&&has_text(scene,card.intro)&&has_text(scene,"电子相册")&&has_text(scene,"修改名片")&&!has_text(scene,"PASSPORT")&&!has_text(scene,"AI PASSPORT"));
+ m.page=P_CARD_CONNECT;fixture_has_binding(false);CAP("06a-card-connect",0);
+ assert(has_corner_return(scene)&&has_text(scene,"扫描二维码，\n连接小程序，\n修改名片信息。"));
+ fixture_has_binding(true);CAP("qa-demo-binding",0);
+ m.page=P_ALBUM;CAP("qa-demo-binding-album",0);assert(has_text(scene,"目前没有照片")&&!p_ui_photo_generation());
+ fixture_has_binding(false);
+ m.page=P_HOME;
+ const int levels[]={-1,0,1,15,25,26,50,75,95,100};
+ for(unsigned i=0;i<sizeof levels/sizeof *levels;i++){
+  int v=levels[i];p_ui_render(&m,v,0,true);lv_refr_now(d);assert(p_ui_audit());
+  char expected[8]="--";if(v>=0)snprintf(expected,sizeof expected,"%d%%",v);assert(has_text(scene,expected));
+  assert(pixel_at(225,16)[1]>220&&pixel_at(225,10)[1]<80&&pixel_at(191,16)[1]>220);
+  if(v>=0)for(int b=0;b<4;b++){const unsigned char *p=pixel_at(196+7*b,16);assert((p[0]>170)==(v>b*25));}
+ }
+ card.has_photo=true;card.photo_generation=11;fixture_card(card);m.page=P_ALBUM;CAP("07-album-photo",0);
+ assert(fixture_leases()==1&&p_ui_photo_generation()==11&&!has_text(scene,"返回"));full_photo_pixels();
+ m.album_has_photo=true;p_input(&m,P_BOTTOM,P_PRESS,10,0);draw(d,&m,10,false);assert(has_corner_return(scene));save_pixels(argv[1],"07a-album-return");
+ p_input(&m,P_BOTTOM,P_RELEASE,11,0);assert(m.page==P_ALBUM);
+ p_tick(&m,5011);draw(d,&m,5011,false);assert(!has_text(scene,"返回"));full_photo_pixels();
+ card.photo_generation=12;fixture_card(card);draw(d,&m,5012,false);
+ assert(fixture_leases()==1&&p_ui_photo_generation()==12);m.page=P_HOME;draw(d,&m,0,false);assert(!fixture_leases()&&!p_ui_photo_generation());
+ m.page=P_ROOM;m.room.ready=true;m.room.count=5;
+ for(unsigned i=0;i<5;i++){m.room.peers[i].id=(uint8_t)(i+2);m.room.peers[i].suffix=(uint16_t)(0xA107+i*0x101);m.room.peers[i].zone=i%3;}
+ m.focus=4;CAP("22-room-full",0);for(unsigned f=0;f<7;f++){m.focus=f;draw(d,&m,0,true);}
+ m.room.count=1;m.focus=1;m.room.peers[0].zone=2;CAP("32-room-duo",0);m.room.count=2;CAP("33-room-trio",0);m.room.failed=true;CAP("31-room-error",0);
+ m.room.failed=false;m.page=P_PEER;m.room.game_peer_suffix=0xA107;CAP("23-peer",0);
+ m.page=P_DUEL;m.sensor=P_SENSOR_READY;m.room.phase=DUEL_RULES;m.focus=0;CAP("25-duel-rules",0);
+ m.room.player_ready=true;CAP("26-duel-ready",0);
+ m.room.phase=DUEL_COUNTDOWN;m.room.stage=3;m.room.player_ms=P_DUEL_PENDING;CAP("27-duel-three",0);
+ m.room.stage=4;CAP("27-duel-go",0);
+ m.room.phase=DUEL_RESULT;m.room.result=DUEL_WIN;m.room.player_ms=186;m.room.peer_ms=392;CAP("28-duel-win",0);CAP("28b-duel-win",300);
+ m.room.result=DUEL_LOSE;m.room.player_ms=392;m.room.peer_ms=186;CAP("29-duel-lose",50);CAP("29b-duel-kneel",700);
+ m.page=P_FORTUNE;m.fortune.revealed=true;m.focus=0;CAP("03-fortune-result",0);
+ for(unsigned i=0;i<p_answer_count;i++){m.fortune.index=i;draw(d,&m,0,true);}
+ m.fortune.revealed=false;m.sensor=P_SENSOR_MISSING;CAP("03c-sensor-missing",0);
+ fresh(&m);m.page=P_TIMER;m.timer_state=P_TIMER_RUNNING;m.deadline_ms=m.remaining_ms=1500000;CAP("10-timer-running",123000);
+ fresh(&m);m.page=P_FORTUNE;m.sensor=P_SENSOR_READY;
+ for(unsigned f=0;f<7;f++){char name[40];m.fortune.progress_ms=f*205;m.revision++;
+  snprintf(name,sizeof name,"03-shake-%u",f);draw(d,&m,12000+f*205,false);no_trail(d,scene);save_pixels(argv[1],name);}
+ memcpy(incremental,pixels,sizeof pixels);draw(d,&m,25000,false);
+ assert(!memcmp(incremental,pixels,sizeof pixels));
+ m.page=P_ALARM;m.audio_error=true;draw(d,&m,0,true);assert(has_text(scene,"铃声暂不可用"));
+ /* Every screen/focus in each theme, plus live 48KiB redraw/photograph checks. */
+ for(unsigned theme=0;theme<P_THEME_COUNT;theme++){
+  char name[80];fresh(&m);m.theme=(p_theme_t)theme;card.has_photo=false;fixture_card(card);
+  for(unsigned i=0;i<sizeof pages/sizeof *pages;i++){
+   m.page=pages[i];m.focus=0;m.sensor=P_SENSOR_READY;m.timer_draft_focus_minutes=25;m.timer_draft_break_minutes=5;
+   snprintf(name,sizeof name,"theme-%u-%s",theme,names[i]);CAP(name,0);
+   if(theme&&m.page==P_FORTUNE)fortune_jar_bounds(scene);
+   if(m.page!=P_HOME)assert(has_corner_return(scene));
+   assert(!has_text(scene,"关于设备")&&!has_text(scene,"玩法视频"));
+   for(unsigned f=0;f<p_menu_count(&m);f++){m.focus=f;draw(d,&m,0,true);}
+  }
+  m.page=P_CARD_CONNECT;m.focus=0;snprintf(name,sizeof name,"theme-%u-card-connect",theme);CAP(name,0);
+  fixture_has_binding(true);snprintf(name,sizeof name,"qa-theme-%u-card",theme);CAP(name,0);
+  m.page=P_ALBUM;snprintf(name,sizeof name,"qa-theme-%u-album",theme);CAP(name,0);fixture_has_binding(false);
+  m.page=P_CARD_CONNECT;m.card_connection_dialog=true;m.focus=0;
+  snprintf(name,sizeof name,"theme-%u-connected",theme);CAP(name,0);
+  assert(has_text(scene,"小程序已连接")&&has_text(scene,"返回名片")&&has_text(scene,"取消"));
+  m.focus=1;draw(d,&m,0,true);m.card_connection_dialog=false;
+  m.page=P_PAD_PLAY;m.pad_profile=1;m.sensor=P_SENSOR_READY;m.pad=(p_pad_view_t){.advertising=true,.name="Tideline-A7B2"};
+  snprintf(name,sizeof name,"theme-%u-race-pair",theme);CAP(name,0);
+  m.pad.slot=1;m.pad.mode=PAD_RACE_AXES;m.pad.has_screen=true;m.pad.screen=(pad_screen_t){.line={"BAY RUN / GARAGE","CAR","MID: ENTER"}};
+  snprintf(name,sizeof name,"theme-%u-race-live",theme);CAP(name,0);
+  m.pad=(p_pad_view_t){0};m.pad_profile=0;
+  m.page=P_MORE;m.focus=4;snprintf(name,sizeof name,"theme-%u-install-menu",theme);CAP(name,0);
+  m.page=P_INSTALLER;m.installer_failed=true;m.focus=0;snprintf(name,sizeof name,"theme-%u-install-error",theme);CAP(name,0);m.installer_failed=false;
+  m.page=P_CARD;snprintf(name,sizeof name,"theme-%u-card-synced",theme);CAP(name,0);
+  m.page=P_FORTUNE;m.focus=0;m.fortune.tutorial=false;m.fortune.revealed=false;m.sensor=P_SENSOR_READY;
+  snprintf(name,sizeof name,"theme-%u-fortune-prompt",theme);CAP(name,0);
+  m.fortune.revealed=true;snprintf(name,sizeof name,"theme-%u-fortune-revealed",theme);CAP(name,0);assert(!has_text(scene,"第 001 签") && has_text(scene,"返回") && !has_text(scene,"进入首页"));
+  m.fortune.revealed=false;m.revision++;
+  for(unsigned f=0;f<7;f++){m.fortune.progress_ms=f*205;m.revision++;draw(d,&m,12000+f*125,false);if(theme)fortune_jar_bounds(scene);no_trail(d,scene);snprintf(name,sizeof name,"theme-%u-shake-%u",theme,f);save_pixels(argv[1],name);}
+  m.page=P_ALBUM;card.has_photo=true;card.photo_generation=100+theme;fixture_card(card);draw(d,&m,0,true);full_photo_pixels();
+  fresh(&m);m.theme=(p_theme_t)theme;m.page=P_HOME;m.focus=4;
+  snprintf(name,sizeof name,"theme-%u-controller-home",theme);CAP(name,0);assert(has_text(scene,"体感手柄"));
+  m.page=P_CONTROLLER;m.sensor=P_SENSOR_MISSING;draw(d,&m,0,true);assert(has_text(scene,"本功能仅支持 motion 版"));
+  m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;strcpy(m.pad.name,"Tideline-1234");m.pad.advertising=true;
+  snprintf(name,sizeof name,"theme-%u-pad-pair",theme);CAP(name,0);
+  assert(has_text(scene,"Tideline-1234")&&has_corner_return(scene));
+  m.pad.slot=2;m.pad_calibrated=true;m.pad.has_screen=true;
+  strcpy(m.pad.screen.line[0],"P2 潮汐羽球");strcpy(m.pad.screen.line[1],"4 : 2");strcpy(m.pad.screen.line[2],"准备接球");
+  snprintf(name,sizeof name,"theme-%u-pad-score",theme);CAP(name,0);
+  assert(has_text(scene,"4 : 2")&&has_text(scene,"准备接球")&&has_text(scene,"双击下键返回"));
+  for(unsigned j=0;j<24;j++){m.pad.screen.line[1][0]=(char)('0'+j%8);m.revision++;draw(d,&m,j*20,false);no_trail(d,scene);}
+  m.page=P_HOME;draw(d,&m,0,true);assert(!fixture_leases());
+ }
+ /* The branded splash is identical in all themes, including pink's light UI. */
+ unsigned char reference_boot[240*320*3];
+ for(unsigned t=0;t<P_THEME_COUNT;t++){
+  fresh(&m);m.theme=(p_theme_t)t;p_boot_begin(&m);p_boot_visible(&m,0);draw(d,&m,2600,true);plain_boot_pixels(2600);
+  if(!t)memcpy(reference_boot,pixels,sizeof pixels);else assert(!memcmp(reference_boot,pixels,sizeof pixels));
+  char name[40];snprintf(name,sizeof name,"theme-%u-boot",t);save_pixels(argv[1],name);
+ }
+ fresh(&m);
+ for(unsigned i=0;i<1000;i++){m.theme=(p_theme_t)(i%P_THEME_COUNT);m.page=pages[i%(sizeof pages/sizeof *pages)];m.focus=(uint8_t)(i%p_menu_count(&m));draw(d,&m,i*50,true);lv_tick_inc(50);lv_timer_handler();}
+ ;lv_mem_monitor_t mem;lv_mem_monitor(&mem);assert(mem.free_size>10000);
+ printf("Native 240x320, %u answers, three controller themes and full UI sweep. Heap free=%lu, peak=%lu.\n",p_answer_count,(unsigned long)mem.free_size,(unsigned long)mem.max_used);
+ printf("Incremental/full redraw comparisons: %u exact matches; minimum UI heap free=%zu/49152.\n",no_trail_checks,lowest_ui_free);
+ lv_deinit();return 0;
+}

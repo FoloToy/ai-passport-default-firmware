@@ -1,0 +1,45 @@
+{
+  "test": "Pinned real mini-program JS -> host wx ATT/notify mock -> production C protocol/store/image wrapper",
+  "client_revision": "a40f8ec4e4a12ffc08eccaf75c9f5a1c2d4d1f0a",
+  "client_source_sha256": {
+    "utils/traeCardBle.js": "77ed1c50aacf314ae4197adae3eccfb8dab053eee8f1f0929e1823061e71c294",
+    "utils/avatarPng.js": "f076b0f42e076f17d79d5cf7bd4e328fb8680c62145e8560be4041e651387171",
+    "utils/deviceCharacters.js": "55476aa6495617a349f85a0b9ccffd47626110d740af3a031f1a8d0a96dc11d5",
+    "pages/studio/studio.js": "28a50a54dfd4147314267a7633e315a91125431eec2ed06cb51b0fa087687eeb"
+  },
+  "production_receiver_sha256": {
+    "passport_card_protocol.c": "e5c716f9a98e424610610c1e5608ad6b73633809841827589faa512e6bc6bd1f",
+    "passport_card_receiver.c": "53da68b64f56c167d7cb5a1f7e05585e4128be0e1a39d418a313d481088ba44f",
+    "passport_card_store.c": "981ee729833f249dec7a1497fe4273489092aaaa3579b86e3f53f11817a3f92b",
+    "passport_card_images.c": "49e584237a3a6992098655872debea649b7f3a0ee83e41eee2b89d7d3334596a",
+    "passport_card_avatars.c": "dc0f4a42aaa9479aee00d461ad8756b0ef412928454dd12eb68996cd787fff54"
+  },
+  "not_real_wechat": true,
+  "not_real_ble_or_esp_chip": true,
+  "no_device_flash": true,
+  "jpeg_adapter": "Host libjpeg-turbo boundary; production JPEG wrapper executed, not ESP precompiled codec binary",
+  "standard_profile": true,
+  "actual_client_rgb_png_encoder": true,
+  "custom_png_exact_rgb565_pixels": true,
+  "trae_name_and_all_eight_avatars": true,
+  "trae_legacy_jpeg_without_mode_config": true,
+  "jpeg_single_photo_replacement": true,
+  "image_done_requires_presentation": true,
+  "old_generation_pinned_until_release": true,
+  "new_png_preserves_existing_jpeg": true,
+  "deferred_avatar_and_photo_cannot_commit_to_new_session": true,
+  "photo_flash_unavailable_profile_still_works": true,
+  "jpeg_restore_write_failure_preserves_active": true,
+  "jpeg_restore_power_cut_preserves_active": true,
+  "interrupted_transfer_and_reboot_preserve_previous": true,
+  "att_writes": 3407,
+  "production_png_decodes": 5,
+  "production_jpeg_decodes": 4,
+  "notifications_by_type_status": {
+    "01/01": 21,
+    "02/00": 1100,
+    "02/01": 5,
+    "02/12": 14,
+    "02/16": 2
+  }
+}

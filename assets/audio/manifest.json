@@ -1,0 +1,17 @@
+{
+  "author": "Original FoloToy offline firmware chime",
+  "format": "PCM S16LE mono",
+  "sample_rate": 16000,
+  "samples": 22400,
+  "seconds": 1.4,
+  "peak": 6151,
+  "bytes": 44800,
+  "sha256": "a61f7d1c8a31eb899aaf409937d512d37940131e08fc01d92d6e7d00fb51a819",
+  "storage": {
+    "format": "lossless second-order Rice, 64 samples per block",
+    "packed_bytes": 26946,
+    "index_bytes": 702,
+    "decode_scratch_bytes": 128,
+    "sha256": "3b33e7af034c8d978185b65c705d083d1858dc76c17c66d5df0df75504b246b8"
+  }
+}

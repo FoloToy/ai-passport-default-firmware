@@ -1,0 +1,140 @@
+#include "hal.h"
+#include "install_engine.h"
+#include "update_contract.h"
+#include "install_layout.h"
+#include "install_stream.h"
+#include "installer_handoff.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+static uint8_t flash[0x800000],*source;
+static size_t length;
+static unsigned opens,erases,last_progress;
+static bool fail_table,fail_second,short_file;
+struct fake_stream {size_t pos;unsigned pass;};
+static struct fake_stream stream;
+esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *c){
+    assert(c->disable_auto_redirect && (!strcmp(c->url,"https://fixture.local/play") || !strcmp(c->url,UPDATE_DOWNLOAD_URL)));
+    stream=(struct fake_stream){.pass=++opens};return &stream;
+}
+int esp_http_client_open(esp_http_client_handle_t c,int n){(void)c;(void)n;return ESP_OK;}
+int esp_http_client_fetch_headers(esp_http_client_handle_t c){(void)c;return (int)length-(short_file?1:0);}
+int esp_http_client_get_status_code(esp_http_client_handle_t c){(void)c;return 200;}
+int esp_http_client_read(esp_http_client_handle_t c,char *p,int size){
+    if(fail_second && c->pass==2 && c->pos>=0x9100)return -1;
+    size_t n=(size_t)size;
+    if(n>length-c->pos)n=length-c->pos;
+    if(n>1387)n=1387;
+    memcpy(p,source+c->pos,n);c->pos+=n;return (int)n;
+}
+int esp_http_client_cleanup(esp_http_client_handle_t c){(void)c;return ESP_OK;}
+static bool safe(uint32_t at,size_t n){
+    return n && at>=0x8000 && at<0x6ba000 && n<=0x6ba000-at &&
+           (at>=PASSPORT_ID_END || at+n<=PASSPORT_ID_START);
+}
+int esp_flash_read(void *chip,void *p,uint32_t at,size_t n){(void)chip;assert(at+n<=sizeof flash);memcpy(p,flash+at,n);return 0;}
+int esp_flash_erase_region(void *chip,uint32_t at,uint32_t n){
+    (void)chip;assert(safe(at,n)&&!(at%0x1000)&&!(n%0x1000));erases++;memset(flash+at,255,n);return 0;
+}
+int esp_flash_write(void *chip,const void *data,uint32_t at,uint32_t n){
+    (void)chip;assert(safe(at,n));if(fail_table && at==0x8000)return ESP_FAIL;
+    const uint8_t *p=data;for(uint32_t i=0;i<n;i++){assert((flash[at+i]&p[i])==p[i]);flash[at+i]=p[i];}return 0;
+}
+int esp_image_verify(int mode,const esp_partition_pos_t *p,esp_image_metadata_t *m){
+    (void)mode;install_stream_t app={0};const uint8_t *img=flash+p->offset;
+    if(!install_stream_feed(&app,img,p->size,p->size)||!app.size)return ESP_FAIL;
+    uint32_t cursor=24;uint8_t xor=0xef;
+    for(unsigned i=0;i<img[1];i++){
+        uint32_t n;memcpy(&n,img+cursor+4,4);cursor+=8;
+        for(unsigned j=0;j<n;j++)xor^=img[cursor++];
+    }
+    uint32_t data_end=(cursor+16)&~15u;
+    if(img[data_end-1]!=xor)return ESP_FAIL;
+    if(img[23]){uint8_t digest[32];mbedtls_sha256_context sha;SHA_BEGIN(&sha);SHA_FEED(&sha,img,data_end);SHA_END(digest,&sha);
+        if(memcmp(digest,img+data_end,32))return ESP_FAIL;}
+    m->image_len=app.size;return ESP_OK;
+}
+static bool restarted;
+void esp_restart(void){restarted=true;}
+static void entry(uint8_t *at,uint8_t type,uint8_t sub,uint32_t off,uint32_t len,const char *name){
+    memset(at,0,32);at[0]=0xaa;at[1]=0x50;at[2]=type;at[3]=sub;
+    memcpy(at+4,&off,4);memcpy(at+8,&len,4);memcpy(at+12,name,strlen(name));
+}
+static void table(uint8_t *t,bool identity) {
+    memset(t,255,INSTALL_TABLE_SIZE);
+    entry(t,1,2,0x9000,0x6000,"nvs");entry(t+32,1,1,0xf000,0x1000,"phy_init");
+    entry(t+64,0,0,0x10000,identity?0x300000:0x650000,"factory");
+    unsigned n=3;
+    if(identity)entry(t+32*n++,1,2,PASSPORT_ID_START,0x4000,"legacy_cardid");
+    uint8_t *md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+}
+static void setup(void){
+    opens=erases=last_progress=0;fail_table=fail_second=short_file=restarted=false;
+    memset(flash,255,sizeof flash);table(flash+0x8000,true);
+    memset(flash+PASSPORT_ID_START,0x52,0x4000);memset(flash+0x6bc000,0x3a,0x4000);
+    memset(flash+0x6c0000,0xa9,0x140000);
+}
+static install_source_t descriptor(uint32_t offset,uint8_t hash[32]){
+    mbedtls_sha256_context ctx;SHA_BEGIN(&ctx);SHA_FEED(&ctx,source,length);SHA_END(hash,&ctx);
+    return (install_source_t){"https://fixture.local/play",hash,(uint32_t)length,offset};
+}
+static void progress(unsigned p){assert(p>=last_progress&&p<=99);last_progress=p;}
+static void self_update_test(uint32_t app_bytes){
+    setup();memcpy(flash+0x8000,source+0x8000,INSTALL_TABLE_SIZE);
+    memset(flash+0x9000,0x73,0x6000);memset(flash+0x600000,0x29,0xa0000);
+    uint8_t *backup=malloc(sizeof flash);assert(backup);memcpy(backup,flash,sizeof flash);
+    uint8_t hash[32];
+    install_source_t job=descriptor(UPDATE_APP_OFFSET,hash);
+    job.url=UPDATE_DOWNLOAD_URL;job.expected_version="9.9.9+wrong";
+    assert(installer_apply(&job,progress)==ESP_ERR_INVALID_VERSION && erases==0);
+    char version[32];assert(update_read_descriptor(source+UPDATE_APP_OFFSET+32,version));job.expected_version=version;
+    opens=last_progress=0;hash[0]^=1;
+    assert(installer_apply(&job,progress)==ESP_ERR_INVALID_CRC && !erases);hash[0]^=1;
+    opens=last_progress=0;fail_second=true;
+    assert(installer_apply(&job,progress)!=ESP_OK && erases && flash[INSTALL_JOURNAL]!=255);
+    assert(wifi_install_repair_table()==ESP_OK);
+    opens=last_progress=0;fail_second=false;fail_table=true;
+    assert(installer_apply(&job,progress)==ESP_OK && opens==2 && last_progress==99);
+    assert(!memcmp(flash+UPDATE_APP_OFFSET,source+UPDATE_APP_OFFSET,app_bytes));
+    assert(!memcmp(flash,backup,UPDATE_APP_OFFSET));
+    uint32_t end=UPDATE_APP_OFFSET+((app_bytes+4095)&~4095u);
+    assert(!memcmp(flash+end,backup+end,INSTALL_JOURNAL-end));
+    assert(!memcmp(flash+PASSPORT_REQUEST_ADDR,backup+PASSPORT_REQUEST_ADDR,sizeof flash-PASSPORT_REQUEST_ADDR));
+    assert(flash[INSTALL_JOURNAL]==255);
+    free(backup);
+}
+static void run(const char *path){
+    if(path){
+        FILE *f=fopen(path,"rb");assert(f);fseek(f,0,SEEK_END);length=(size_t)ftell(f);rewind(f);
+        source=malloc(length);assert(source&&fread(source,1,length,f)==length);fclose(f);
+    }else{
+        length=0x10000+0x3050;source=malloc(length);assert(source);memset(source,255,length);
+        table(source+0x8000,false);uint8_t *e=source+0x10000;memset(e,0,32);
+        e[0]=0xe9;e[1]=1;e[12]=5;uint32_t payload=0x3000;memcpy(e+28,&payload,4);
+        memset(e+32,0x29,payload);e[0x302f]=0xef;
+    }
+    uint8_t hash[32];install_source_t job=descriptor(0x10000,hash);
+    install_stream_t image={0};assert(install_stream_feed(&image,source+0x10000,length-0x10000,INSTALL_APP_LIMIT)&&image.size);
+    setup();hash[3]^=1;assert(installer_apply(&job,progress)!=0 && erases==0);hash[3]^=1;
+    setup();short_file=true;assert(installer_apply(&job,progress)!=0&&erases==0);
+    setup();uint32_t original;memcpy(&original,source+0x10000+28,4);uint32_t too_big=INSTALL_APP_LIMIT;
+    memcpy(source+0x10000+28,&too_big,4);assert(installer_apply(&job,progress)!=0&&erases==0);
+    memcpy(source+0x10000+28,&original,4);
+    setup();uint8_t original_table[INSTALL_TABLE_SIZE];memcpy(original_table,flash+0x8000,sizeof original_table);
+    fail_second=true;assert(installer_apply(&job,progress)!=0 && flash[INSTALL_JOURNAL]!=255);
+    assert(wifi_install_repair_table()==0 && !memcmp(original_table,flash+0x8000,sizeof original_table));
+    fail_second=false;fail_table=true;opens=last_progress=0;assert(installer_apply(&job,progress)!=0);
+    fail_table=false;assert(wifi_install_repair_table()==0 && restarted && !memcmp(original_table,flash+0x8000,sizeof original_table));
+    opens=last_progress=0;assert(installer_apply(&job,progress)==0 && opens==2 && last_progress==99);
+    assert(!memcmp(flash+0x10000,source+0x10000,image.size) && flash[INSTALL_JOURNAL]==255);
+    for(unsigned i=PASSPORT_ID_START;i<PASSPORT_ID_END;i++)assert(flash[i]==0x52);
+    for(unsigned i=0x6bc000;i<0x6c0000;i++)assert(flash[i]==0x3a);
+    for(unsigned i=0x6c0000;i<sizeof flash;i++)assert(flash[i]==0xa9);
+    if(!path){
+        memmove(source,source+0x10000,image.size);length=image.size;opens=last_progress=0;
+        job=descriptor(0,hash);assert(installer_apply(&job,progress)==0);assert(!memcmp(flash+0x10000,source,image.size));
+    }
+    if(path)self_update_test(image.size);
+    free(source);
+}
+int main(int argc,char **argv){run(argc>1?argv[1]:NULL);puts("Recovery: verified HTTP stream, flash writes, interruption, table repair, retry and identity.");}

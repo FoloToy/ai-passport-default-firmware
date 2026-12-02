@@ -1,0 +1,10 @@
+{
+  "input": "Deterministic RGBA canvas pixels; x0..95,y0..155; r=(3x+y)&255,g=5y&255,b=7x&255,a=(x+y)%5?255:128",
+  "encoder": "Unmodified client/avatarPng.js encodeAvatarPng(rgba), RGB8 white compositing",
+  "width": 96,
+  "height": 156,
+  "png_bytes": 45152,
+  "png_sha256": "3d6467594c1113824a3387c7b6396f11bc86ed9dbcf299d132901894793c72bd",
+  "expected_rgb565_sha256": "357d43f80290f9b8be0bfc196a9ebde9dca105b9059ba240e7f7c7eaadd7c436",
+  "canvas_and_photo_picker": "Host pixel fixture only, not a real wx canvas or media picker"
+}

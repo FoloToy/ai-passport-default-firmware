@@ -1,0 +1,8 @@
+{
+  "native": "https://ai-passport.folotoy.cn/guides/folotoy-v2/",
+  "dimmed": "https://ai-passport.folotoy.cn/guides/folotoy-v2/",
+  "softened": "https://ai-passport.folotoy.cn/guides/folotoy-v2/",
+  "card_and_album_qr": "All three themes and both native RGB565 screens decode the same synthetic per-device URL at normal brightness, dimmed and softened.",
+  "generic_mini_program": "Both pages preserve the official complete 192x192 image and white margins. Real WeChat camera not exercised.",
+  "themes": "All three tutorial themes decode at native, dimmed and softened conditions; photos and mini-program code modules unchanged."
+}

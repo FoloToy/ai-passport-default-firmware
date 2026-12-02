@@ -1,0 +1,14 @@
+{
+  "version": "0.6.2-preview.1",
+  "idf": "5.5.3",
+  "chip": "esp32c3",
+  "app_bytes": 3070736,
+  "app_partition_bytes": 3145728,
+  "app_free_bytes": 74992,
+  "app_sha256": "053e7051f70382560955e81601570f77c7336a423b7102034cb3407d96421fa3",
+  "elf_sha256": "455c349e778d4bf74ebe601b1ab9c5ef3badd10886dc3405ed8dbd90febb0d03",
+  "packed_theme_art_bytes": 252160,
+  "host_tests": 31,
+  "tool_tests": 19,
+  "device_flashed": false
+}

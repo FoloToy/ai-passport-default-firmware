@@ -1,0 +1,36 @@
+{
+  "content": "Original Chinese Answer Book responses only; no vocabulary payload",
+  "revision": "v0.6.2-preview.2 user-approved original 384-answer replacement",
+  "catalog_id": "0x00000000",
+  "answers": {
+    "count": 384,
+    "authorship": "384 original short Chinese answers approved by the user; not copied from the original published Book of Answers or the legacy 24-answer corpus. 原创答案，未复制原版《答案之书》或旧版24条。",
+    "license": "MIT, same as this firmware project",
+    "reference": {
+      "repository": "https://github.com/arraylee/ai-passport-answer-book",
+      "revision": "a27a5968eff92e087c47b049afe461dc8c5c11fc",
+      "use": "Behavioral study only; newly written engine and corpus; no source, text or art copied."
+    },
+    "display": "Native32px WenKai4bpp; maximum8 characters; no silent draw; balanced two lines for7/8 characters.",
+    "input": {
+      "file": "outputs/play-videos-plan/开发交付/答案之书-答案梳理/新答案-384条.txt",
+      "sha256": "fe7ea28471aaa69e8692313d6c08a7f2efa42d1676d72dfe35e188798a738adc",
+      "order": "Exactly the same as the approved TXT, one answer per line."
+    }
+  },
+  "metrics": {
+    "word_count": 0,
+    "answer_count": 384,
+    "max_answer_characters": 7,
+    "unique_shipped_content_codepoints": 449,
+    "runtime_utf8_string_bytes": 5649,
+    "runtime_32bit_pointer_bytes": 1536,
+    "mean_answer_characters": 4.5703125
+  },
+  "legacy_word_progress": "Prior releases retain their source/data. Runtime migration may retain old save fields; this production image contains no CET4 words, meanings or indices.",
+  "shipped_asset_sha256": {
+    "ANSWER_BOOK_REFERENCE.md": "d5483376bcad1b0bbe06f8306dc4d1b2b1ed552de230b6ab9b329f8559735b7e",
+    "README.md": "dbe67cffa373f0d054a47aec200241b6c01db658f711b3ad6d675b297c95a1a3",
+    "answers.json": "632d16507e6f13efeff6125be125abfcc642d238c9cfdb78a69d88dd7172afa9"
+  }
+}

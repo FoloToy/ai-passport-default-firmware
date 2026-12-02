@@ -1,0 +1,57 @@
+#include "passport_storage.h"
+#include "nvs_flash.h"
+#include "nvs.h"
+#include "esp_log.h"
+#include <stdlib.h>
+#include <string.h>
+
+static nvs_handle_t handle;
+static bool available;
+static int active_slot=-1;
+static uint32_t sequence;
+static const char *const keys[]={"slot0","slot1"};
+
+bool p_storage_load(p_model_t *m,uint64_t now) {
+    if(available)nvs_close(handle);
+    available=false;handle=0;active_slot=-1;sequence=0;
+    esp_err_t e=nvs_flash_init();
+    if(e!=ESP_OK){
+        /* A full/old global NVS must never cause an erase of unrelated device data. */
+        ESP_LOGW("passport_save","NVS unavailable without erase: %s",esp_err_to_name(e));
+        return false;
+    }
+    e=nvs_open("passport_off",NVS_READWRITE,&handle);
+    if(e!=ESP_OK)return false;
+    available=true;
+    uint8_t *slots=calloc(2,P_SAVE_CAP);
+    if(!slots)return false;
+    size_t sizes[2]={P_SAVE_CAP,P_SAVE_CAP};bool present=false;
+    for(unsigned i=0;i<2;i++){
+        e=nvs_get_blob(handle,keys[i],slots+i*P_SAVE_CAP,&sizes[i]);
+        if(e!=ESP_ERR_NVS_NOT_FOUND)present=true;
+        if(e!=ESP_OK)sizes[i]=0;
+    }
+    active_slot=p_save_restore(m,slots,sizes[0],slots+P_SAVE_CAP,sizes[1],now,&sequence);
+    free(slots);
+    if(present&&active_slot<0){
+        ESP_LOGW("passport_save","No valid current-catalog record; using defaults");
+        m->dirty=true;return false;
+    }
+    return true;
+}
+
+bool p_storage_save(p_model_t *m,uint64_t now) {
+    if(!available)return false;
+    uint8_t *buf=malloc(P_SAVE_CAP*2);
+    if(!buf)return false;
+    size_t size=p_save_encode(m,sequence+1,now,buf,P_SAVE_CAP);
+    int target=active_slot==0?1:0;
+    bool ok=false;
+    if(size&&nvs_set_blob(handle,keys[target],buf,size)==ESP_OK&&nvs_commit(handle)==ESP_OK){
+        size_t read_size=P_SAVE_CAP;
+        if(nvs_get_blob(handle,keys[target],buf+P_SAVE_CAP,&read_size)==ESP_OK&&read_size==size&&memcmp(buf,buf+P_SAVE_CAP,size)==0){
+            sequence++;active_slot=target;m->dirty=false;ok=true;
+        }
+    }
+    free(buf);return ok;
+}

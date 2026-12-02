@@ -1,0 +1,13 @@
+build/
+build-host/
+managed_components/
+sdkconfig
+sdkconfig.old
+.venv/
+.cache/
+tools/node_modules/
+__pycache__/
+release/
+build-*/
+.DS_Store
+host_test/mini_program_compat/client/*.js

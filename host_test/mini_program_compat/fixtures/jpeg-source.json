@@ -1,0 +1,26 @@
+{
+  "photo-red.jpg": {
+    "width": 240,
+    "height": 320,
+    "source_rgb": [
+      220,
+      20,
+      30
+    ],
+    "encoding": "Pillow baseline8bit JPEG,quality92,subsampling0,not progressive",
+    "bytes": 2731,
+    "sha256": "e8b171e5e2e721cf8a6a67e26eca9b1cdf524da569bd1186ee067bf008dcf404"
+  },
+  "photo-blue.jpg": {
+    "width": 240,
+    "height": 320,
+    "source_rgb": [
+      24,
+      60,
+      216
+    ],
+    "encoding": "Pillow baseline8bit JPEG,quality92,subsampling0,not progressive",
+    "bytes": 2730,
+    "sha256": "4cc5bf0e1adda2d397c304ad162dc0284d9a49c0e813c23843a088c58c6edd2e"
+  }
+}

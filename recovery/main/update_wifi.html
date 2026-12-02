@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI PASSPORT 配网</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#102019;color:#effaf3;font:17px system-ui,sans-serif}main{max-width:25rem;margin:9vh auto;padding:24px}h1{font-size:30px}label,button{display:block;margin-top:22px}input,select,button{width:100%;padding:13px;border-radius:9px;border:1px solid #8eab9c;font:inherit}button{background:#a5f9bb;color:#102019;font-weight:650}small,p{line-height:1.55}#status{min-height:3em}</style>
+<main><small>AI PASSPORT</small><h1>连接 Wi-Fi</h1><p>选择或输入 2.4 GHz Wi-Fi，再填入密码。</p>
+<form id="form"><label for="nearby">Wi-Fi 名称</label><select id="nearby"><option value="">手动输入名称</option></select>
+<input id="network" aria-label="手动输入 Wi-Fi 名称" placeholder="输入 Wi-Fi 名称" required maxlength="32" autocomplete="off">
+<label for="key">Wi-Fi 密码</label><input id="key" type="password" maxlength="64" autocomplete="off" placeholder="开放网络可留空"><button>连接</button></form>
+<p id="status" role="status"></p></main>
+<script>
+const field=id=>document.getElementById(id),form=field('form'),network=field('network'),nearby=field('nearby'),statusLine=field('status');
+nearby.onchange=()=>{network.hidden=Boolean(nearby.value);network.required=!nearby.value;};
+fetch('/networks').then(r=>r.json()).then(list=>{for(const ssid of new Set(list)){nearby.add(new Option(ssid,ssid),nearby.options.length-1);}
+if(nearby.options.length>1&&!network.value){nearby.selectedIndex=0;nearby.onchange();}}).catch(()=>{});
+form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('button');button.disabled=true;
+try{const r=await fetch('/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:nearby.value||network.value,password:field('key').value})});
+statusLine.textContent=r.ok?'正在连接。请看设备屏幕，连接失败可在这里重试。':'请核对 Wi-Fi 名称与密码，再试一次。';
+}catch{statusLine.textContent='请查看设备屏幕。若仍提示配网，请重新连接设备热点。';}finally{button.disabled=false}};
+</script></html>

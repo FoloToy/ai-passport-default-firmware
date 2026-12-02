@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/arraylee/ai-passport-xiaozhi-custom",
+  "current_reference_commit": "3a11afbdced3fd8710af590a8e4dd93ea183bdef",
+  "release_14_commit": "d531746c7cf0d5053f774e014f67568e6fde884a",
+  "note": "Both revisions use the same intact144x31 wordmark offscreen-to-center constant2.6-second scroll. Cyber rails, sweep and music envelope overlay are local adaptations. Music bytes stay pinned to14, unchanged.",
+  "files": {
+    "prepare_boot_assets.py": "de423e327695171230f86f3c9d522b1274a623cb8e0b06aa832d8117ba722c13",
+    "prepared.json": "fbb8e5f0972baeb9badbb801a59bcd16cbe0edaa8f3182e5e3cf138b080e7904",
+    "ui_boot.c": "2cb6d3c4892104bb8f74fe9678bbc1542fc377975500d1cffb2ac2e4a2bcfd79"
+  }
+}

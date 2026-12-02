@@ -1,0 +1,158 @@
+{
+  "source_sha256": "c7319e14805394c708fa9286f4250d7120b47fcfcf8c7607a18e3416a0041ba0",
+  "qr_payload": "https://ai-passport.folotoy.cn/guides/folotoy-v2/",
+  "images": {
+    "book_112": {
+      "width": 112,
+      "height": 112,
+      "bytes": 25088,
+      "sha256": "3461a1f5a7f47c15a48256af6a5d404a884708f968b7b9dd6e1288e3c4fbb13d",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "3461a1f5a7f47c15a48256af6a5d404a884708f968b7b9dd6e1288e3c4fbb13d"
+    },
+    "book_36": {
+      "width": 36,
+      "height": 36,
+      "bytes": 2592,
+      "sha256": "a4e5151ddea08f04ba37d9350ea67b0b2dc8606f1b64d94ae1ddbedd04b9bbd8",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "a4e5151ddea08f04ba37d9350ea67b0b2dc8606f1b64d94ae1ddbedd04b9bbd8"
+    },
+    "book_64": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "7543a4ee5a3444bdf085f5d8cdaea36ca5d2245e480dc04c4d752f047b6654eb",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "7543a4ee5a3444bdf085f5d8cdaea36ca5d2245e480dc04c4d752f047b6654eb"
+    },
+    "tomato_112": {
+      "width": 112,
+      "height": 112,
+      "bytes": 25088,
+      "sha256": "9358b607b41642565d58f610e247d55d54ae23ea5dde01e73ad61a92d2199299",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "9358b607b41642565d58f610e247d55d54ae23ea5dde01e73ad61a92d2199299"
+    },
+    "tomato_36": {
+      "width": 36,
+      "height": 36,
+      "bytes": 2592,
+      "sha256": "2b0feeb03e9178c636eaeb288a0b6a344bb605575549082e43e9cc39d313cc8d",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "2b0feeb03e9178c636eaeb288a0b6a344bb605575549082e43e9cc39d313cc8d"
+    },
+    "tomato_64": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "9f52f27c26189b0a8769a50c874dc65aca9c205e612a8636d0331a55fb87e7fd",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "9f52f27c26189b0a8769a50c874dc65aca9c205e612a8636d0331a55fb87e7fd"
+    },
+    "radio_112": {
+      "width": 112,
+      "height": 112,
+      "bytes": 25088,
+      "sha256": "b90c118e148faaaf0a9f22317177bcd10b0e129307f614c35b60d2506063decd",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "b90c118e148faaaf0a9f22317177bcd10b0e129307f614c35b60d2506063decd"
+    },
+    "radio_36": {
+      "width": 36,
+      "height": 36,
+      "bytes": 2592,
+      "sha256": "454e3d617f8e54073a3ff2cd3e6def2c47c5a289466610ce4e9a072083b73c8e",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "454e3d617f8e54073a3ff2cd3e6def2c47c5a289466610ce4e9a072083b73c8e"
+    },
+    "radio_64": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "6a7f1d66e98cf668674293826c9f456ca57610bde793922b8c82ea25bf3476d1",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "6a7f1d66e98cf668674293826c9f456ca57610bde793922b8c82ea25bf3476d1"
+    },
+    "video_112": {
+      "width": 112,
+      "height": 112,
+      "bytes": 25088,
+      "sha256": "08a5d9a719e9e48d366ac0800f875ded57361e5f22229c27733fe4e810378727",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "08a5d9a719e9e48d366ac0800f875ded57361e5f22229c27733fe4e810378727"
+    },
+    "video_36": {
+      "width": 36,
+      "height": 36,
+      "bytes": 2592,
+      "sha256": "1b585eaa3d7eb1fd3ceed955bff0be68c59e2bc964af407fa82dad6271b3bfa4",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "1b585eaa3d7eb1fd3ceed955bff0be68c59e2bc964af407fa82dad6271b3bfa4"
+    },
+    "video_64": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "f9a01b889e4bef24a65a77b264b1b10f46c8aa280ac4b027e3211a8afcf673a6",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "f9a01b889e4bef24a65a77b264b1b10f46c8aa280ac4b027e3211a8afcf673a6"
+    },
+    "open_book_112": {
+      "width": 112,
+      "height": 112,
+      "bytes": 25088,
+      "sha256": "aee1997db4166b6b86c622a3b4ddf261c503f005c2be63acafcf71368615aa36",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "aee1997db4166b6b86c622a3b4ddf261c503f005c2be63acafcf71368615aa36"
+    },
+    "open_book_36": {
+      "width": 36,
+      "height": 36,
+      "bytes": 2592,
+      "sha256": "fc895b9060dfc2cee7e733b89c83446f32dca3df44ed8b136ce0824fb3576a19",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "fc895b9060dfc2cee7e733b89c83446f32dca3df44ed8b136ce0824fb3576a19"
+    },
+    "open_book_64": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "6d3956d0a5bf14e09ad6fffda006ae4b1d33c53942a54c9efad3860efe22d0f4",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "6d3956d0a5bf14e09ad6fffda006ae4b1d33c53942a54c9efad3860efe22d0f4"
+    },
+    "rps_112": {
+      "width": 112,
+      "height": 112,
+      "bytes": 25088,
+      "sha256": "a95cdb20a15ab117a42943774e36864cc31bb4c71f3dde7ad55fbabde1b88b1a",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "a95cdb20a15ab117a42943774e36864cc31bb4c71f3dde7ad55fbabde1b88b1a"
+    },
+    "rps_36": {
+      "width": 36,
+      "height": 36,
+      "bytes": 2592,
+      "sha256": "6895ebf5948108e98123d613e1eea839203da4cb690a6abe951ddd00ccbc7a6c",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "6895ebf5948108e98123d613e1eea839203da4cb690a6abe951ddd00ccbc7a6c"
+    },
+    "rps_64": {
+      "width": 64,
+      "height": 64,
+      "bytes": 8192,
+      "sha256": "9efec86e29dbd69bba5dc3f8f2434017cf1ca1e750d941ce7703e7f08c64ef97",
+      "format": "RGB565",
+      "decoded_rgb565_sha256": "9efec86e29dbd69bba5dc3f8f2434017cf1ca1e750d941ce7703e7f08c64ef97"
+    },
+    "guide_qr": {
+      "width": 180,
+      "height": 180,
+      "bytes": 4148,
+      "sha256": "a2bda8c43d5720532570418026174d14306a8675c79f540d61fd68736f5250d5",
+      "format": "I1",
+      "decoded_rgb565_sha256": "3e40c37fbfa93cdcecd9a942e2cdb88f93abca09ce6589b881de883b9b014f74"
+    }
+  }
+}
