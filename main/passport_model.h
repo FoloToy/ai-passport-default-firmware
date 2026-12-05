@@ -5,11 +5,15 @@
 #include "passport_room_view.h"
 #include "passport_pad.h"
 #include "passport_answers.h"
+#include "passport_cue.h"
 
 #define P_WORD_CAP 8192u
 #define P_WORD_BYTES (P_WORD_CAP / 8u)
 #define P_SAVE_CAP 2304u
 #define P_ANSWER_CAP 1024u
+/* While a game page owns the pad, holding the bottom key is the one way out. */
+#define P_PAD_EXIT_HINT_MS 600u
+#define P_PAD_EXIT_MS 3000u
 
 typedef enum { P_HOME, P_FORTUNE, P_WORDS, P_WORD_CARD, P_WORD_STATS,
  P_TIMER, P_TIMER_RESET, P_ALARM, P_CONTROLLER, P_MORE, P_VIDEO, P_GUIDE,
@@ -31,9 +35,12 @@ typedef struct {
  uint8_t focus, home_focus;
  p_theme_t theme;
  bool album_has_photo,album_controls_visible;
- uint8_t pad_profile, pad_key_plus_one;
- uint64_t pad_center_at;
- bool pad_calibrated,pad_exit_on_release,pad_center_due;
+ uint8_t pad_key_plus_one;
+ uint64_t pad_hold_since;
+ bool pad_calibrated,pad_exit_hint;
+ /* Latest local pose for page widgets that read the pad's own sensor; not a revision. */
+ float pad_roll,pad_pitch;
+ bool pad_axes_valid;
  p_pad_view_t pad;
  bool installer_failed;
  bool card_connection_dialog,card_connection_notified;
@@ -48,14 +55,22 @@ typedef struct {
  uint8_t duration_index; /* 0=15, 1=25, 2=45 min */
  uint16_t focus_minutes,break_minutes; /* saved preferences1..120 /1..60 */
  uint16_t timer_draft_focus_minutes,timer_draft_break_minutes,timer_edit_original;
+ uint8_t timer_repeat_key; /* key+1 held on a duration page; 0 when none */
+ uint64_t timer_repeat_at;
  uint32_t timer_cycle_ms; /* current round snapshot; setting changes apply NEXT round */
  uint32_t remaining_ms, completed;
  uint64_t deadline_ms, last_checkpoint_ms;
  uint16_t answer_count;
  p_fortune_t fortune;
+ uint64_t fortune_drawn_at;
+ uint8_t cue_pending; /* p_cue_t, played and cleared by the main task */
  bool tutorial_seen;
  uint64_t unsupported_home_at;
  p_sensor_status_t sensor;
+ /* Pomodoro face-down: screen-down starts the next round and blanks the panel,
+  * turning it over wakes it. Armed only after the screen has been seen up. */
+ bool face_seen,face_is_down,face_down,face_armed;
+ uint64_t face_since;
  uint64_t alarm_started_ms, next_ring_ms;
  bool alarm_active, ring_pending, test_chime_pending;
  uint8_t volume_index, brightness_index; /* volume0..4=0/25/50/75/100,5=95; brightness30/60/100 */
@@ -66,6 +81,7 @@ typedef struct {
  uint32_t revision;
  p_room_view_t room;
  p_room_action_t room_action;
+ uint8_t duel_game; /* p_duel_game_t chosen on the peer page for P_ROOM_CHALLENGE */
  uint32_t legacy_best; /* Preserve bytes 40..43 of older saves on upgrade. */
  bool boot_visible, boot_sound_pending;
  uint64_t boot_started_ms;
@@ -80,6 +96,13 @@ bool p_key_from_bsp_index(unsigned index,p_key_t *out);
 bool p_key_from_adc_mv(int millivolts,p_key_t *out);
 void p_model_pad_view(p_model_t *m, const p_pad_view_t *view);
 void p_model_shake(p_model_t *m,unsigned active_ms,uint32_t random,uint64_t now);
+#define P_FACE_BLANK_MS 500u
+#define P_FACE_START_MS 1500u
+#define P_FACE_ARM_MS 250u
+#define P_TIMER_REPEAT_DELAY_MS 450u
+#define P_TIMER_REPEAT_MS 140u
+/* Timer/alarm pages only; `down` is a gravity reading with the screen to the table. */
+void p_model_face(p_model_t *m,bool down,uint64_t now);
 /* UI-only BLE connection notification; never changes the mini-program protocol. */
 void p_card_connection_state(p_model_t *m,bool connected);
 void p_input(p_model_t *m, p_key_t key, p_event_t event, uint64_t now, uint32_t random_value);

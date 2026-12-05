@@ -9,6 +9,10 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#include "hal/gpio_ll.h"
+#include "soc/gpio_struct.h"
+#include "soc/rtc_cntl_reg.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -17,6 +21,7 @@ static const char *TAG = "bsp_disp";
 static esp_lcd_panel_handle_t    s_panel;
 static esp_lcd_panel_io_handle_t s_io;
 static bool                      s_bl_ready;
+static bool                      s_adopted, s_bl_held;
 
 // ---------------------------------------------------------------------------
 // ST7789P3 厂商专属初始化序列(porch / power / gamma)。
@@ -83,7 +88,8 @@ static void backlight_init(void) {
 
 esp_err_t bsp_display_init(void) {
     if (s_panel) return ESP_OK;
-    bsp_display_sleep_unhold();
+    if (s_adopted) gpio_deep_sleep_hold_dis();   // 背光继续锁定,直到首次设置亮度
+    else bsp_display_sleep_unhold();
 
     spi_bus_config_t bus = {
         .mosi_io_num = BSP_LCD_MOSI,
@@ -117,7 +123,8 @@ esp_err_t bsp_display_init(void) {
     e = esp_lcd_new_panel_st7789(s_io, &dev, &s_panel);
     if (e != ESP_OK) { ESP_LOGE(TAG, "面板创建失败: %s", esp_err_to_name(e)); return e; }
 
-    esp_lcd_panel_reset(s_panel);   // rst=-1 时走 SWRESET
+    // rst=-1 时走 SWRESET。热交接时跳过:SWRESET 会关显示,沿用的旧画面会黑一下。
+    if (!s_adopted) esp_lcd_panel_reset(s_panel);
     esp_lcd_panel_init(s_panel);    // SLPOUT / COLMOD / RAMCTRL
 
     for (size_t i = 0; i < sizeof(ST7789P3_CMDS) / sizeof(ST7789P3_CMDS[0]); i++) {
@@ -133,7 +140,7 @@ esp_err_t bsp_display_init(void) {
     esp_lcd_panel_disp_on_off(s_panel, true);                    // 0x29 DISPON
 
     backlight_init();
-    ESP_LOGI(TAG, "显示就绪 %dx%d", BSP_LCD_W, BSP_LCD_H);
+    ESP_LOGI(TAG, "显示就绪 %dx%d%s", BSP_LCD_W, BSP_LCD_H, s_adopted ? "(热交接)" : "");
     return ESP_OK;
 }
 
@@ -148,6 +155,42 @@ void bsp_display_backlight(uint8_t percent) {
     uint32_t duty = (max_duty * percent) / 100u;
     ledc_set_duty(BSP_BL_LEDC_MODE, BSP_BL_LEDC_CHANNEL, duty);
     ledc_update_duty(BSP_BL_LEDC_MODE, BSP_BL_LEDC_CHANNEL);
+    // 热交接的背光锁在 PWM 已就位后才释放,中间不会出现熄灭。
+    if (s_bl_held && percent > 0) { gpio_hold_dis(BSP_LCD_BL); s_bl_held = false; }
+}
+
+static const int handoff_bus[] = { BSP_LCD_CS, BSP_LCD_SCLK, BSP_LCD_MOSI, BSP_LCD_DC };
+void bsp_display_handoff(void) {
+    if (!s_panel || !s_io || !s_bl_ready || BSP_LCD_BL < 0) return;
+    // 参数命令会先等所有排队的刷屏 DMA 完成;DISPON 对已点亮的面板无副作用。
+    (void)esp_lcd_panel_io_tx_param(s_io, 0x29, NULL, 0);
+    // 低速 LEDC 的空闲电平要到下一个 PWM 周期才生效,立刻锁存会随机锁在 PWM 低电平,
+    // 整个重启期间背光熄灭。先把引脚切成普通 GPIO 输出高电平,再锁存确定的电平。
+    gpio_set_level(BSP_LCD_BL, 1);
+    gpio_config_t bl = { .pin_bit_mask = 1ULL << BSP_LCD_BL, .mode = GPIO_MODE_OUTPUT };
+    (void)gpio_config(&bl);
+    gpio_set_level(BSP_LCD_BL, 1);
+    gpio_hold_en(BSP_LCD_BL);
+    for (unsigned i = 0; i < sizeof handoff_bus / sizeof handoff_bus[0]; i++)
+        if (GPIO_IS_VALID_OUTPUT_GPIO(handoff_bus[i])) gpio_hold_en(handoff_bus[i]);
+    ESP_LOGI(TAG, "画面交接:背光与总线已锁定");
+}
+bool bsp_display_adopt(void) {
+    if (s_panel || BSP_LCD_BL < 0 || BSP_LCD_BL <= GPIO_NUM_5) return false;
+    ESP_LOGI(TAG, "画面交接检查 reset=%d dig_hold=0x%08lx pad_hold=0x%08lx iso=0x%08lx", (int)esp_reset_reason(),
+             (unsigned long)REG_READ(RTC_CNTL_DIG_PAD_HOLD_REG), (unsigned long)REG_READ(RTC_CNTL_PAD_HOLD_REG),
+             (unsigned long)REG_READ(RTC_CNTL_DIG_ISO_REG));
+    if (!gpio_ll_is_digital_io_hold(&GPIO, BSP_LCD_BL)) { ESP_LOGW(TAG, "未检测到画面交接锁定,按冷启动初始化"); return false; }
+    // CS 先以普通 GPIO 输出高电平,再释放总线引脚,面板不会把悬空电平当成命令。
+    gpio_set_level(BSP_LCD_CS, 1);
+    gpio_config_t cs = { .pin_bit_mask = 1ULL << BSP_LCD_CS, .mode = GPIO_MODE_OUTPUT };
+    (void)gpio_config(&cs);
+    gpio_set_level(BSP_LCD_CS, 1);
+    for (unsigned i = 0; i < sizeof handoff_bus / sizeof handoff_bus[0]; i++)
+        if (GPIO_IS_VALID_OUTPUT_GPIO(handoff_bus[i])) gpio_hold_dis(handoff_bus[i]);
+    s_adopted = s_bl_held = true;
+    ESP_LOGI(TAG, "接管上一程序的画面");
+    return true;
 }
 
 // LVGL must be suspended with its mutex held. Parameter commands drain
@@ -155,6 +198,7 @@ void bsp_display_backlight(uint8_t percent) {
 esp_err_t bsp_display_sleep(void) {
     if (!s_panel || !s_io) return ESP_ERR_INVALID_STATE;
     bsp_display_backlight(0);
+    if (s_bl_held) { gpio_hold_dis(BSP_LCD_BL); s_bl_held = false; }
     esp_err_t e = esp_lcd_panel_disp_on_off(s_panel, false);
     if (e != ESP_OK) return e;
     vTaskDelay(pdMS_TO_TICKS(20));

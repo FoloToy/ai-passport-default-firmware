@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include "passport_audio.h"
+#include "passport_duel.h"
 #include "passport_chime.h"
 #include "passport_boot_audio.h"
 #include "hr_core.h"
@@ -79,6 +80,8 @@ static atomic_bool reading,writing,write_hold,verify_chime;
 static uint32_t expected_chime;
 static int64_t write_deadline_us;
 static atomic_bool verify_boot, verify_alarm_volume;
+static atomic_int verify_cue;
+static uint32_t expected_cue;
 static uint32_t boot_samples,boot_hash=2166136261u;
 static void enter_io(void) {assert(!atomic_flag_test_and_set(&io_lock));}
 static void leave_io(void) {atomic_flag_clear(&io_lock);}
@@ -101,6 +104,11 @@ esp_err_t bsp_audio_write(const void *p,size_t n) {
         int16_t expected[320];p_chime_samples(expected_chime,expected,n/2);
         for(size_t i=0;i<n/2;i++)expected[i]=(int16_t)(expected[i]*7/2);
         assert(!memcmp(expected,p,n));expected_chime+=(uint32_t)(n/2);
+    }
+    if(atomic_load(&verify_cue)) {
+        int16_t expected[320];
+        assert(p_cue_render((p_cue_t)atomic_load(&verify_cue),expected_cue,expected,(unsigned)(n/2))==n/2);
+        assert(!memcmp(expected,p,n));expected_cue+=(uint32_t)(n/2);
     }
     while(atomic_load(&write_hold))vTaskDelay(1);
     if(atomic_load(&sample_clock)) {
@@ -303,7 +311,7 @@ static void test_expired_boot_retains_close(void) {
 static void test_duel_spoken_clock(void) {
     assert(p_audio_init());p_audio_set_room(true,95);
     uint32_t go=frame_ms()+3050,at=0;
-    p_audio_duel_plan(true,go);
+    p_audio_duel_plan(true,go,false);
     extern const unsigned p_duel_clip_samples[4];
     int minimum=1;
     for(unsigned i=0;i<4;i++){
@@ -315,8 +323,23 @@ static void test_duel_spoken_clock(void) {
     }
     WAIT(p_audio_duel_onset(go,&at));assert((int32_t)(at-go)>=0&&at-go<450);
     assert(atomic_load(&last_volume)==95&&!atomic_load(&reads));
-    p_audio_duel_plan(false,0);assert(!p_audio_duel_onset(go,&at));
+    p_audio_duel_plan(false,0,false);assert(!p_audio_duel_onset(go,&at));
     p_audio_set_room(false,0);finish();
+}
+/* PK: the whistle is the timed "go", and a closing whistle follows the window. */
+static void test_duel_shake_whistles(void) {
+    assert(p_audio_init());p_audio_set_room(true,95);
+    uint32_t go=frame_ms()+3050,at=0;
+    p_audio_duel_plan(true,go,true);
+    atomic_fetch_add(&clock_shift_ms,2900);
+    WAIT(p_audio_duel_onset(go,&at));assert((int32_t)(at-go)>=0&&at-go<450);
+    int onset=atomic_load(&writes);
+    WAIT(atomic_load(&writes)>=onset+(int)(p_cue_samples(P_CUE_WHISTLE)/320)-1);
+    vTaskDelay(700);int quiet=atomic_load(&writes);vTaskDelay(150);assert(atomic_load(&writes)==quiet);
+    atomic_fetch_add(&clock_shift_ms,(long long)P_DUEL_SHAKE_MS-1300);
+    WAIT(atomic_load(&writes)>=quiet+(int)((p_cue_samples(P_CUE_FINAL)+319)/320));
+    assert(atomic_load(&last_volume)==95&&!atomic_load(&reads));
+    p_audio_duel_plan(false,0,false);p_audio_set_room(false,0);finish();
 }
 static void test_fortune_shake(void) {
     assert(p_audio_init());
@@ -328,12 +351,21 @@ static void test_fortune_shake(void) {
     p_audio_shake(true,95);WAIT(atomic_load(&writes)>stopped);
     WAIT(!atomic_load(&opened));assert(!p_audio_busy());finish();
 }
+static void test_cue_exact(void) {
+    use_sample_clock();
+    assert(p_audio_init());p_audio_shake(true,60);WAIT(atomic_load(&writes)>0);
+    /* The drawn slip's cue replaces the rattle and plays exactly once, at its own level. */
+    p_audio_shake(false,60);atomic_store(&verify_cue,P_CUE_DRAWN);p_audio_cue(P_CUE_DRAWN,80);
+    bool failed=true;WAIT(p_audio_take_status(&failed));assert(!failed);
+    assert(expected_cue==p_cue_samples(P_CUE_DRAWN) && atomic_load(&last_volume)==80);
+    WAIT(!p_audio_busy());p_audio_cue(P_CUE_NONE,80);vTaskDelay(30);assert(!p_audio_busy());finish();
+}
 
 int main(int argc,char **argv) {
     void (*tests[])(void)={test_init,test_idle,test_halves,test_chime_preempt,test_original_chime,test_slow_capture,
-        test_revoke_during_capture,test_pause_resume,test_codec_retry,test_open_retry,test_rx_queue,test_chime_failure,test_failed_close,test_shared_clock,test_room_recovered_status,test_partial_open_pause,test_boot_original,test_boot_silent,test_boot_stop,test_boot_pause,test_alarm_preempts_boot,test_boot_cannot_preempt_alarm,test_boot_intercom_resume,test_boot_error,test_boot_init_deadline,test_boot_format_deadline,test_boot_volume_deadline,test_boot_deadline_wrap,test_boot_late_format,test_stop_only_boot,test_stop_boot_preserves_alarm,test_expired_boot_retains_close,test_duel_spoken_clock,test_fortune_shake};
+        test_revoke_during_capture,test_pause_resume,test_codec_retry,test_open_retry,test_rx_queue,test_chime_failure,test_failed_close,test_shared_clock,test_room_recovered_status,test_partial_open_pause,test_boot_original,test_boot_silent,test_boot_stop,test_boot_pause,test_alarm_preempts_boot,test_boot_cannot_preempt_alarm,test_boot_intercom_resume,test_boot_error,test_boot_init_deadline,test_boot_format_deadline,test_boot_volume_deadline,test_boot_deadline_wrap,test_boot_late_format,test_stop_only_boot,test_stop_boot_preserves_alarm,test_expired_boot_retains_close,test_duel_spoken_clock,test_duel_shake_whistles,test_fortune_shake,test_cue_exact};
     const char *names[]={"init-unwind-idempotence","idle-power","half-duplex-gates-stop","chime-preemption","original-chime",
-        "stale-capture","capture-revocation","pause-resume","codec-retry","open-retry","bounded-rx-revocation","chime-failure","failed-close-not-acknowledged","shared-radio-clock","room-error-clears-after-recovery","partial-open-close-cannot-ack-pause","boot-original","boot-silent","boot-stop","boot-pause","alarm-preempts-boot","boot-cannot-preempt-alarm","boot-intercom-resume","boot-error-recovery","boot-init-deadline","boot-format-deadline","boot-volume-deadline","boot-deadline-wrap","boot-late-format-no-play","stop-only-boot","stop-boot-preserves-alarm","expired-boot-retains-close","duel-spoken-clock","fortune-shake"};
+        "stale-capture","capture-revocation","pause-resume","codec-retry","open-retry","bounded-rx-revocation","chime-failure","failed-close-not-acknowledged","shared-radio-clock","room-error-clears-after-recovery","partial-open-close-cannot-ack-pause","boot-original","boot-silent","boot-stop","boot-pause","alarm-preempts-boot","boot-cannot-preempt-alarm","boot-intercom-resume","boot-error-recovery","boot-init-deadline","boot-format-deadline","boot-volume-deadline","boot-deadline-wrap","boot-late-format-no-play","stop-only-boot","stop-boot-preserves-alarm","expired-boot-retains-close","duel-spoken-clock","duel-shake-whistles","fortune-shake","cue-exact"};
     int failed=0;unsigned matched=0;
     for(unsigned i=0;i<sizeof tests/sizeof tests[0];i++) {
         if(argc>1&&strcmp(argv[1],names[i]))continue;

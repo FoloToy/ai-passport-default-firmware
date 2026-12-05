@@ -6,6 +6,12 @@
 #include "esp_log.h"
 #include "esp_lcd_panel_ops.h"
 #include <stdatomic.h>
+#if __has_include("lvgl_private.h")
+#include "lvgl_private.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#define BSP_YIELDING_FLUSH_WAIT 1
+#endif
 
 static const char *TAG = "bsp_lvgl";
 
@@ -16,6 +22,15 @@ static uint32_t s_present_serial,s_present_pending;
 static bool s_present_armed;
 static bool s_first_armed, s_first_registered, s_suspended;
 static unsigned s_first_failures;
+
+#ifdef BSP_YIELDING_FLUSH_WAIT
+/* Without a wait callback LVGL spins on `flushing` at its task priority for
+ * every SPI chunk. On the single-core C3 a full repaint then starves the main
+ * loop (input, radio presence, IMU) for its whole duration; sleep instead. */
+static void flush_wait(lv_display_t *disp) {
+    while (disp->flushing) vTaskDelay(1);
+}
+#endif
 
 lv_display_t *bsp_lvgl_init(void) {
     if (s_disp) return s_disp;
@@ -47,6 +62,9 @@ lv_display_t *bsp_lvgl_init(void) {
     };
     s_disp = lvgl_port_add_disp(&dc);
     if (!s_disp) { ESP_LOGE(TAG, "lvgl_port_add_disp 失败"); return NULL; }
+#ifdef BSP_YIELDING_FLUSH_WAIT
+    if (lvgl_port_lock(0)) { lv_display_set_flush_wait_cb(s_disp, flush_wait); lvgl_port_unlock(); }
+#endif
 
     ESP_LOGI(TAG, "LVGL 就绪");
     return s_disp;

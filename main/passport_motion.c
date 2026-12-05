@@ -2,6 +2,23 @@
 #include <string.h>
 #include <math.h>
 
+bool p_shake_count(p_shake_counter_t *c,uint32_t now,const float a[3]) {
+    float deviation=fabsf(sqrtf(a[0]*a[0]+a[1]*a[1]+a[2]*a[2])-1.0f);
+    if(!c->armed) {
+        if(deviation<0.35f && now-c->last_ms>=70)c->armed=true;
+        return false;
+    }
+    if(deviation<0.8f)return false;
+    c->armed=false;c->last_ms=now;
+    return true;
+}
+/* The sensor's z axis points into the panel: screen up reads about -1 g. */
+p_face_t p_face_from_accel(const float a[3]) {
+    float magnitude=sqrtf(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
+    if(magnitude<0.85f || magnitude>1.15f)return P_FACE_UNKNOWN;
+    return a[2]< -0.8f ? P_FACE_UP : a[2]>0.8f ? P_FACE_DOWN : P_FACE_UNKNOWN;
+}
+
 p_motion_event_t p_motion_sample(p_motion_filter_t *f,uint32_t now,const float a[3],const float g[3]) {
     p_motion_event_t e={0};
     uint32_t dt=now-f->last_ms;

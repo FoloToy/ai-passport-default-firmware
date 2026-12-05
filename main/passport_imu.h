@@ -1,14 +1,16 @@
 #pragma once
 #include "passport_pad.h"
-typedef enum { IMU_OFF, IMU_FORTUNE, IMU_DUEL, IMU_PROBE, IMU_PAD } p_imu_mode_t;
+typedef enum { IMU_OFF, IMU_FORTUNE, IMU_DUEL, IMU_PROBE, IMU_PAD, IMU_TIMER } p_imu_mode_t;
 typedef struct {
     p_sensor_status_t status;
     unsigned shake_ms;
     uint32_t lift_ms,stroke_ms;
     bool lifted, moving;
     bool calibrated;
+    uint16_t shakes;   /* IMU_DUEL: jolts since the previous poll */
+    uint8_t face;      /* IMU_TIMER: p_face_t */
     p_pad_packet_t stroke;
     p_pad_drive_t drive;
 } p_imu_report_t;
-p_imu_report_t p_imu_poll(p_imu_mode_t mode, unsigned profile);
+p_imu_report_t p_imu_poll(p_imu_mode_t mode);
 bool p_imu_stop(void);

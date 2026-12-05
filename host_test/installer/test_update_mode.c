@@ -37,6 +37,8 @@ bool recovery_request_exit(void){
     returned=true;esp_restart();return true;
 }
 void ui_min_update(const update_screen_t *u){screen=*u;}
+static unsigned handoffs;
+void ui_min_handoff(void){assert(screen.stage==U_DONE);handoffs++;}
 bool wifi_install_has_saved(void){return saved;}
 bool wifi_install_connected(void){return online;}
 esp_err_t wifi_install_init(install_event_cb_t cb){event_cb=cb;return ESP_OK;}
@@ -90,7 +92,7 @@ int main(int argc,char **argv){
     assert(update_mode_start("Tideline-A7B2","0.9.0-preview.1",2)==ESP_OK);
     if(!setjmp(done))worker(NULL);
     assert(returned);
-    if(scenario==2)assert(writes==2 && !interrupted && screen.stage==U_DONE);
-    else assert(!writes);
+    if(scenario==2)assert(writes==2 && !interrupted && screen.stage==U_DONE && handoffs==1);
+    else assert(!writes && !handoffs);
     return 0;
 }

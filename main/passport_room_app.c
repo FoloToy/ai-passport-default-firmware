@@ -3,6 +3,7 @@
 #include "passport_audio.h"
 #include "hr_identity.h"
 #include "esp_random.h"
+#include "esp_log.h"
 #include <string.h>
 
 static hr_core_t room;
@@ -36,7 +37,7 @@ void p_room_halt_talk(uint64_t now) {
 }
 bool p_room_stop(void *unused) {
     (void)unused;
-    p_audio_duel_plan(false,0);
+    p_audio_duel_plan(false,0,false);
     bool closed=p_radio_stop();
     p_audio_set_room(false,0);
     return p_audio_pause()&&closed;
@@ -65,8 +66,8 @@ void p_room_action(p_model_t *m,uint64_t now64) {
         uint8_t peer=find(selected_mac,now);
         hr_release(&room,now);
         if(!peer||room.peers[peer].boot!=selected_boot||
-           !p_duel_invite(&game,selected_mac,selected_boot,now)){
-            game.phase=DUEL_EXPIRED;
+           !p_duel_invite(&game,selected_mac,selected_boot,(p_duel_game_t)m->duel_game,now)){
+            game.phase=DUEL_EXPIRED;game.game=m->duel_game;
         }
     }else if(action==P_ROOM_READY){(void)p_duel_ready(&game,now);m->focus=0;}
     else if(action==P_ROOM_CANCEL)p_duel_cancel(&game,now);
@@ -78,7 +79,7 @@ bool p_room_busy(void) {
 void p_room_update(p_model_t *m,uint64_t now64) {
     uint32_t now=(uint32_t)now64;
     if(!p_room_page(m->page)) {
-        p_audio_duel_plan(false,0);
+        p_audio_duel_plan(false,0,false);
         if(active||failed){
             hr_release(&room,now);hr_room_join(&room,false,now);
             p_duel_cancel(&game,now);p_audio_set_room(false,0);p_audio_set_gates(0,0);
@@ -101,9 +102,14 @@ void p_room_update(p_model_t *m,uint64_t now64) {
         }
         room.game_busy=m->page==P_DUEL;
         if(room.game_busy)hr_release(&room,now);
-        p_radio_poll(&room,&game,now);
+        uint32_t polled=p_radio_poll(&room,&game,now);
+        if((int32_t)(polled-now)>0)now=polled;
+        bool shake=game.game==P_GAME_SHAKE;
         bool planned=m->page==P_DUEL && game.phase==DUEL_COUNTDOWN && game.committed;
-        p_audio_duel_plan(planned,game.go);
+        /* The PK's closing whistle may still be sounding when the result lands. */
+        bool whistling=m->page==P_DUEL && shake && game.phase==DUEL_RESULT && game.committed &&
+                       (int32_t)(now-game.go)<(int32_t)(P_DUEL_SHAKE_MS+1000);
+        p_audio_duel_plan(planned||whistling,game.go,shake);
         if(!planned || lift_round!=game.round)deferred_lift=false;
         if(planned) {
             uint32_t at;
@@ -134,7 +140,9 @@ void p_room_update(p_model_t *m,uint64_t now64) {
             p_peer_view_t *v=&view.peers[view.count++];
             v->id=i;memcpy(v->mac,room.peers[i].mac,6);v->suffix=suffix(v->mac);
             v->boot=room.peers[i].boot;
-            v->zone=(int8_t)room.peers[i].zone;v->trend=(int8_t)room.peers[i].trend;
+            /* Only what the room page shows: a per-HELLO RSSI trend would rebuild
+             * and repaint the whole page twice a second on the single-core C3. */
+            v->zone=(int8_t)room.peers[i].zone;
             v->playing=hr_game_peer_busy(&room,i);
         }
         view.game_peer_id=find(selected_mac,now);view.game_peer_suffix=suffix(selected_mac);
@@ -147,6 +155,8 @@ void p_room_update(p_model_t *m,uint64_t now64) {
         view.player_ready=game.ready;view.peer_ready=game.peer_ready;
         view.player_ms=game.local_ms;view.peer_ms=game.peer_ms;
         view.stage=(uint8_t)p_duel_stage(&game,now);
+        view.game=game.game;view.tally=game.tally;
+        view.shake_from=game.phase==DUEL_COUNTDOWN?(game.cued?game.observed_go:game.go):0;
     }
     if(m->page==P_ROOM&&m->focus>0){
         if(m->focus<=m->room.count){
@@ -163,6 +173,9 @@ void p_room_update(p_model_t *m,uint64_t now64) {
             m->focus=view.count+1;m->revision++;
         }
     }
+    if(view.count!=m->room.count||view.ready!=m->room.ready||view.failed!=m->room.failed)
+        ESP_LOGI("room","peers %u->%u ready=%d failed=%d page=%u drops=%u",(unsigned)m->room.count,(unsigned)view.count,
+                 view.ready,view.failed,(unsigned)m->page,p_radio_drops());
     if(memcmp(&view,&m->room,sizeof view)){m->room=view;m->revision++;}
     if(m->focus>=p_menu_count(m)){m->focus=0;m->revision++;}
     previous_page=m->page;
@@ -175,4 +188,7 @@ void p_room_lift(bool detected,uint32_t onset,uint32_t now,p_sensor_status_t sen
         if(game.cued)(void)p_duel_lift(&game,onset);
         else if(!deferred_lift && (int32_t)(onset-game.go)>=0){lift_round=game.round;lift_when=onset;deferred_lift=true;}
     }
+}
+void p_room_shake(unsigned count,uint32_t now) {
+    if(active&&count)(void)p_duel_shake(&game,count,now);
 }

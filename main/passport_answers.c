@@ -3,6 +3,7 @@
 void p_fortune_reset(p_fortune_t *f,bool tutorial) {
     f->progress_ms=0;
     f->revealed=false;
+    f->drawn=false;
     f->tutorial=tutorial;
 }
 static bool recent(const p_fortune_t *f,unsigned i,unsigned pool) {
@@ -15,7 +16,7 @@ static bool recent(const p_fortune_t *f,unsigned i,unsigned pool) {
     return false;
 }
 bool p_fortune_advance(p_fortune_t *f,unsigned active_ms,uint32_t random) {
-    if (!active_ms || !f->count || f->revealed) return false;
+    if (!active_ms || !f->count || f->revealed || f->drawn) return false;
     unsigned remaining=P_FORTUNE_TARGET_MS-f->progress_ms;
     if (active_ms<remaining) { f->progress_ms+=active_ms; return false; }
     f->progress_ms=P_FORTUNE_TARGET_MS;
@@ -31,6 +32,9 @@ bool p_fortune_advance(p_fortune_t *f,unsigned active_ms,uint32_t random) {
     f->recent[f->history_next]=f->index;
     f->history_next=(f->history_next+1)%P_FORTUNE_RECENT;
     if (f->history_size<P_FORTUNE_RECENT) f->history_size++;
-    f->revealed=true;
+    f->drawn=true;
     return true;
+}
+void p_fortune_reveal(p_fortune_t *f) {
+    if (f->drawn) f->revealed=true;
 }

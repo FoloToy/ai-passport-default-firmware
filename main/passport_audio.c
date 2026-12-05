@@ -1,6 +1,7 @@
 #include "passport_audio.h"
 #include "passport_chime.h"
 #include "passport_boot_audio.h"
+#include "passport_duel.h"
 #include "hr_core.h"
 #include "bsp_audio.h"
 #include "freertos/FreeRTOS.h"
@@ -16,7 +17,8 @@ _Static_assert(P_BOOT_AUDIO_HZ == P_CHIME_HZ && P_BOOT_AUDIO_CHUNK == HR_SAMPLES
                "local audio shares the 16 kHz / 320-sample stream");
 typedef struct { uint8_t data[P_AUDIO_BYTES]; uint32_t generation, at; } audio_frame_t;
 typedef struct {
-    bool room, paused, chime, boot, duel;
+    bool room, paused, chime, boot, duel, duel_shake;
+    uint8_t cue;
     uint32_t duel_go, duel_id;
     uint8_t volume, chime_volume, shake_volume;
     uint32_t shake_at;
@@ -40,10 +42,10 @@ static audio_control_t snapshot(void) {
     portEXIT_CRITICAL(&control_lock);
     return c;
 }
-void p_audio_duel_plan(bool enabled,uint32_t go) {
+void p_audio_duel_plan(bool enabled,uint32_t go,bool shake) {
     portENTER_CRITICAL(&control_lock);
-    if(control.duel!=enabled || (enabled && control.duel_go!=go)) {
-        control.duel=enabled;control.duel_go=go;control.duel_id++;heard_id=control.duel_id-1;
+    if(control.duel!=enabled || (enabled && (control.duel_go!=go || control.duel_shake!=shake))) {
+        control.duel=enabled;control.duel_go=go;control.duel_shake=shake;control.duel_id++;heard_id=control.duel_id-1;
     }
     portEXIT_CRITICAL(&control_lock);
 }
@@ -55,18 +57,26 @@ bool p_audio_duel_onset(uint32_t go,uint32_t *at) {
     return valid;
 }
 typedef struct {uint32_t id;unsigned stage,offset;int predictor,index;} cue_player_t;
+/* Stages 0..2 are the spoken 3-2-1; stage 3 is "go" (spoken, or a PK whistle);
+ * stage 4 is the PK's closing whistle. */
 static bool duel_stream(audio_control_t c,cue_player_t *player,int16_t *pcm) {
     uint32_t now=now_ms();
     int32_t elapsed=(int32_t)(now-(c.duel_go-3000));
-    if(elapsed<0||elapsed>=4000){vTaskDelay(pdMS_TO_TICKS(5));return true;}
-    unsigned stage=(unsigned)elapsed/1000;
+    const int32_t closing=3000+(int32_t)P_DUEL_SHAKE_MS;
+    unsigned stage;
+    if(elapsed>=0&&elapsed<4000)stage=(unsigned)elapsed/1000;
+    else if(c.duel_shake&&elapsed>=closing&&elapsed<closing+1000)stage=4;
+    else {vTaskDelay(pdMS_TO_TICKS(5));return true;}
     if(player->id!=c.duel_id || player->stage!=stage+1)
         *player=(cue_player_t){.id=c.duel_id,.stage=stage+1};
-    unsigned n=p_duel_clip_samples[stage]-player->offset;
+    p_cue_t cue=!c.duel_shake||stage<3?P_CUE_NONE:stage==3?P_CUE_WHISTLE:P_CUE_FINAL;
+    unsigned total=cue?p_cue_samples(cue):p_duel_clip_samples[stage];
+    unsigned n=total>player->offset?total-player->offset:0;
     if(!n){vTaskDelay(pdMS_TO_TICKS(5));return true;}
     if(n>HR_SAMPLES)n=HR_SAMPLES;
     bool onset=stage==3 && !player->offset;
-    for(unsigned i=0;i<n;i++) {
+    if(cue){n=p_cue_render(cue,player->offset,pcm,n);player->offset+=n;if(!n)return true;}
+    else for(unsigned i=0;i<n;i++) {
         unsigned j=player->offset++;
         unsigned code=(p_duel_clip[stage][j/2]>>((j%2)*4))&15;
         pcm[i]=(int16_t)hr_ima_sample(code,&player->predictor,&player->index);
@@ -133,6 +143,7 @@ static void worker(void *unused) {
     (void)unused;
     int16_t pcm[HR_SAMPLES];
     bool initialized=false, opened=false, local_chime=false, local_boot=false, closing=false;
+    p_cue_t local_cue=P_CUE_NONE;
     p_boot_audio_t boot_audio={0};
     cue_player_t cues={0};
     uint32_t seen_chime=0, offset=0, last_tx=0, last_rx=0;
@@ -151,7 +162,7 @@ static void worker(void *unused) {
         }
         if(c.chime_serial!=seen_chime) {
             seen_chime=c.chime_serial; local_chime=c.chime && c.chime_volume>0;
-            local_boot=c.boot;boot_audio=(p_boot_audio_t){0};offset=0;
+            local_boot=c.boot;local_cue=c.boot?P_CUE_NONE:(p_cue_t)c.cue;boot_audio=(p_boot_audio_t){0};offset=0;
         }
         if(c.paused) {
             local_chime=false;
@@ -219,6 +230,7 @@ static void worker(void *unused) {
             discard(tx_frames,4);discard(rx_frames,8);
             size_t count;
             if(local_boot) count=p_boot_audio_next(&boot_audio,pcm,HR_SAMPLES);
+            else if(local_cue) count=p_cue_render(local_cue,offset,pcm,HR_SAMPLES);
             else {
                 count=P_CHIME_SAMPLES-offset;
                 if(count>HR_SAMPLES)count=HR_SAMPLES;
@@ -227,7 +239,8 @@ static void worker(void *unused) {
             // Local assets have measured headroom: boot15272 peak, bell6151.
             // Reserve3.5dB DAC headroom at100%: boot×1.4, bell×3.5.
             // Gain is output-only: source bytes, room and mic stay intact.
-            for(size_t i=0;i<count;i++) {
+            // Synthesized cues are rendered at output level already.
+            for(size_t i=0;!local_cue && i<count;i++) {
                 int32_t value=(int32_t)pcm[i]*7/(local_boot?5:2);
                 if(value>INT16_MAX)value=INT16_MAX;
                 if(value<INT16_MIN)value=INT16_MIN;
@@ -241,7 +254,7 @@ static void worker(void *unused) {
             bool failed=!count || bsp_audio_write(pcm,count*sizeof(int16_t))!=ESP_OK;
             if(failed) {report(true);closing=bsp_audio_close()!=ESP_OK;opened=closing;retry_at=now_ms()+500;}
             offset+=(uint32_t)count;
-            if(failed || offset>=(local_boot ? P_BOOT_AUDIO_SAMPLES : P_CHIME_SAMPLES)) {
+            if(failed || offset>=(local_boot ? P_BOOT_AUDIO_SAMPLES : local_cue ? p_cue_samples(local_cue) : P_CHIME_SAMPLES)) {
                 local_chime=false;atomic_store(&finished_chime,seen_chime);
                 if(!failed)report(false);
             }
@@ -333,7 +346,16 @@ void p_audio_play(uint8_t volume) {
     if(volume>100)volume=100;
     portENTER_CRITICAL(&control_lock);
     if(!control.paused) {
-        control.boot=false;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
+        control.boot=false;control.cue=P_CUE_NONE;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
+    }
+    portEXIT_CRITICAL(&control_lock);
+}
+void p_audio_cue(p_cue_t cue,uint8_t volume) {
+    if(!atomic_load(&ready) || cue<=P_CUE_NONE || cue>=P_CUE_COUNT)return;
+    if(volume>100)volume=100;
+    portENTER_CRITICAL(&control_lock);
+    if(!control.paused) {
+        control.boot=false;control.cue=(uint8_t)cue;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
     }
     portEXIT_CRITICAL(&control_lock);
 }
@@ -404,7 +426,7 @@ void p_audio_boot(uint8_t volume) {
     // Boot is lower priority than an already pending/running alarm or test
     // chime. Alarm requests use the same serial and replace boot immediately.
     if(!control.paused && !control.duel && !(local_requested(control) && !control.boot)) {
-        control.boot=true;control.chime=volume>0;control.boot_at=now_ms();
+        control.boot=true;control.cue=P_CUE_NONE;control.chime=volume>0;control.boot_at=now_ms();
         control.chime_volume=volume;control.chime_serial++;
     }
     portEXIT_CRITICAL(&control_lock);

@@ -7,7 +7,7 @@
 #include <string.h>
 struct ble_hs_cfg ble_hs_cfg;
 static bool pad_test;
-static uint8_t last_packet[7];
+static uint8_t last_packet[PAD_MOTION_BYTES];
 static int encrypted,stored,scan_name;
 static int live, host_running, init_calls, stop_calls, deinit_calls, fail_init,
     fail_stop, fail_deinit, fail_task;
@@ -194,7 +194,7 @@ static int pad_write(uint16_t conn,const uint8_t *bytes,size_t n){
  return table[0].characteristics[1].access_cb(conn,0,&c,NULL);
 }
 static void pad_transport(void){
- pad_test=true;assert(p_pad_ble_start(0));assert(stored&&scan_name&&ble_hs_cfg.sm_sc&&ble_hs_cfg.sm_bonding);
+ pad_test=true;assert(p_pad_ble_start());assert(stored&&scan_name&&ble_hs_cfg.sm_sc&&ble_hs_cfg.sm_bonding);
  assert(table[0].characteristics[0].flags & BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC);
  assert(table[0].characteristics[1].flags & BLE_GATT_CHR_F_WRITE_ENC);
  assert(((const ble_uuid128_t*)table[0].characteristics[1].uuid)->value[12]==3);
@@ -203,8 +203,9 @@ static void pad_transport(void){
  struct ble_gap_event e={.type=BLE_GAP_EVENT_SUBSCRIBE,.subscribe={.conn_handle=7,.attr_handle=42,.cur_notify=1}};
  gap(&e,NULL);assert(pad_write(6,claim,3)!=0);assert(pad_write(7,claim,3)==0);
  p_pad_view_t v={0};p_pad_ble_poll(200,true,true,&v);
- assert(v.slot==2&&v.advertising&&!v.has_screen&&!strcmp(v.name,"Passport-A12B"));
- assert(!memcmp(last_packet,(uint8_t[]){1,1,2,3|PAD_CAP_RACE|PAD_CAP_AXES},4));
+ assert(v.slot==2&&v.linked&&v.advertising&&!v.has_screen&&!strcmp(v.name,"Passport-A12B"));
+ const uint8_t caps=PAD_CAP_RACE|PAD_CAP_AXES|PAD_CAP_WIDGETS|PAD_CAP_MOTION;
+ assert(!memcmp(last_packet,(uint8_t[]){1,1,2,3|caps},4));
  uint8_t line[]={16,55,'P','2'};assert(!pad_write(7,line,sizeof line));
  line[0]=17;line[2]='7';line[3]='0';assert(!pad_write(7,line,sizeof line));
  p_pad_ble_poll(300,true,true,&v);assert(!v.has_screen);
@@ -214,15 +215,33 @@ static void pad_transport(void){
  uint32_t court_generation=v.generation;
  uint8_t drive_claim[]={1,1,2,PAD_RACE_AXES};assert(!pad_write(7,drive_claim,4));
  p_pad_ble_poll(500,true,true,&v);assert(v.mode==PAD_RACE_AXES&&!v.has_screen&&v.generation!=court_generation);
- assert(last_packet[3]==(3|PAD_CAP_RACE|PAD_CAP_AXES|PAD_IN_RACE));
+ assert(last_packet[3]==(3|caps|PAD_IN_RACE));
  p_pad_packet_t drive={{5,1,2,3,4,7,1},7};unsigned sent=packets;
  p_pad_ble_input(&drive,court_generation);p_pad_ble_input(&(p_pad_packet_t){{PAD_BUTTON,1},2},v.generation);assert(packets==sent);
  p_pad_ble_input(&drive,v.generation);assert(packets==sent+1&&!memcmp(last_packet,drive.bytes,7));
  drive_claim[3]=PAD_RACE;assert(!pad_write(7,drive_claim,4));p_pad_ble_poll(600,true,true,&v);
  assert(v.mode==PAD_RACE);sent=packets;p_pad_ble_input(&drive,v.generation);assert(packets==sent);
+ drive_claim[3]=PAD_MOTION;assert(!pad_write(7,drive_claim,4));p_pad_ble_poll(620,true,true,&v);
+ assert(v.mode==PAD_MOTION&&last_packet[3]==(3|caps));
+ uint8_t widget[]={PAD_WIDGET,1,0,PAD_W_TEXT,0,0,'H','I'},layout[]={PAD_LAYOUT,1,1,0},values[]={PAD_VALUES,7,0};
+ assert(!pad_write(7,widget,sizeof widget)&&!pad_write(7,layout,4)&&!pad_write(7,values,3));
+ p_pad_ble_poll(640,true,true,&v);assert(v.layout.count==1&&!strcmp(v.layout.widget[0].label,"HI")&&v.values[0]==7);
+ sent=packets;p_pad_ble_input(&drive,v.generation);assert(packets==sent);
+ p_pad_packet_t frame={{PAD_MOTION_FRAME,1,2,3,4,5,6,7,8,9,10,11,12,4,1},PAD_MOTION_BYTES};
+ p_pad_ble_input(&frame,v.generation);assert(packets==sent+1&&!memcmp(last_packet,frame.bytes,PAD_MOTION_BYTES));
  assert(!pad_write(7,claim,3));p_pad_ble_poll(700,true,true,&v);assert(v.mode==PAD_COURT);
- p_pad_ble_poll(16000,true,true,&v);assert(!v.slot&&!v.has_screen);
- unsigned before=packets;p_pad_ble_input(&(p_pad_packet_t){{3,1},2},v.generation);assert(packets==before);
+ sent=packets;p_pad_ble_input(&frame,v.generation);assert(packets==sent);
+ /* An expired claim keeps the link; the zone page goes on choosing with buttons. */
+ p_pad_ble_poll(16000,true,true,&v);assert(!v.slot&&!v.has_screen&&v.linked);
+ unsigned before=packets;p_pad_ble_input(&(p_pad_packet_t){{3,1},2},v.generation);
+ assert(packets==before+1&&!memcmp(last_packet,(uint8_t[]){3,1},2));
+ p_pad_ble_input(&frame,v.generation);p_pad_ble_input(&(p_pad_packet_t){{2,0xfe,1,0x7f},4},v.generation);
+ assert(packets==before+1);
+ clock_ms=16050;assert(!pad_write(7,claim,3));p_pad_ble_poll(16100,true,true,&v);assert(v.slot==2&&v.linked);
+ uint32_t claimed_generation=v.generation;uint8_t release[]={1,1,0};assert(!pad_write(7,release,3));
+ p_pad_ble_poll(16200,true,true,&v);assert(!v.slot&&v.linked&&v.generation!=claimed_generation);
+ e.subscribe.cur_notify=0;gap(&e,NULL);p_pad_ble_poll(16300,true,true,&v);assert(!v.linked);
+ before=packets;p_pad_ble_input(&(p_pad_packet_t){{3,1},2},v.generation);assert(packets==before);
  assert(p_pad_ble_stop());pad_test=false;start();assert(!ble_hs_cfg.sm_bonding);assert(card_ble_stop());
 }
 int main(int argc, char **argv) {

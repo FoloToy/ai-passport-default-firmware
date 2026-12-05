@@ -9,7 +9,6 @@ static portMUX_TYPE lock=portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t owner;
 static p_imu_mode_t requested;
 static uint32_t request_id;
-static unsigned requested_profile;
 static bool stopped=true;
 static p_imu_report_t report;
 
@@ -18,16 +17,17 @@ static void worker(void *unused) {
     uint32_t seen=0,retry_at=0,last_good=0;
     p_motion_filter_t filter={0};
     p_pad_motion_t detector={0};
+    p_shake_counter_t counter={0};
     TickType_t sample_tick=xTaskGetTickCount();
     bool opened=false;
     for(;;) {
         portENTER_CRITICAL(&lock);
         uint32_t generation=request_id;
         p_imu_mode_t mode=requested;
-        unsigned profile=requested_profile;
         portEXIT_CRITICAL(&lock);
         if(seen!=generation) {
-            filter=(p_motion_filter_t){0};detector=(p_pad_motion_t){0};seen=generation;retry_at=0;sample_tick=xTaskGetTickCount();
+            filter=(p_motion_filter_t){0};detector=(p_pad_motion_t){0};counter=(p_shake_counter_t){0};
+            seen=generation;retry_at=0;sample_tick=xTaskGetTickCount();
         }
         if(mode==IMU_OFF) {
             if(opened && bsp_qmi8658a_stop()!=ESP_OK){vTaskDelay(pdMS_TO_TICKS(25));continue;}
@@ -47,51 +47,59 @@ static void worker(void *unused) {
         p_motion_event_t e={0};
         p_pad_packet_t stroke={0};
         p_pad_drive_t drive={.sampled_at=now};
+        p_face_t face=P_FACE_UNKNOWN;
+        bool jolt=false;
         if(err==ESP_OK) {
             last_good=now;
-            if(mode==IMU_PAD && profile<p_pad_profile_count){
+            if(mode==IMU_PAD){
                 drive=p_pad_motion_sample(&detector,now,sample.accel_g,sample.gyro_dps,&stroke);
             }
-            else if(mode!=IMU_PROBE)e=p_motion_sample(&filter,now,sample.accel_g,sample.gyro_dps);
+            else if(mode==IMU_TIMER)face=p_face_from_accel(sample.accel_g);
+            else if(mode!=IMU_PROBE){
+                e=p_motion_sample(&filter,now,sample.accel_g,sample.gyro_dps);
+                jolt=mode==IMU_DUEL && p_shake_count(&counter,now,sample.accel_g);
+            }
         } else if(opened && now-last_good>300) {
             if(bsp_qmi8658a_stop()!=ESP_OK){vTaskDelay(pdMS_TO_TICKS(25));continue;}
-            opened=false;filter=(p_motion_filter_t){0};detector=(p_pad_motion_t){0};retry_at=now+1200;
+            opened=false;filter=(p_motion_filter_t){0};detector=(p_pad_motion_t){0};counter=(p_shake_counter_t){0};retry_at=now+1200;
         }
         portENTER_CRITICAL(&lock);
         if(seen==request_id) {
             report.status=!opened?P_SENSOR_MISSING:
                 mode==IMU_PAD && now-last_good>230?P_SENSOR_STARTING:P_SENSOR_READY;
-            report.calibrated=opened && mode==IMU_PAD && profile<p_pad_profile_count && detector.badminton.calibrated;
+            report.calibrated=opened && mode==IMU_PAD && detector.badminton.calibrated;
             report.drive=drive;
             if(stroke.length){report.stroke=stroke;report.stroke_ms=now;}
             report.moving=mode==IMU_FORTUNE && err==ESP_OK && e.moving;
             if(mode==IMU_FORTUNE && report.shake_ms<2100)report.shake_ms+=e.shake_ms;
             if(mode==IMU_DUEL && e.lifted&&!report.lifted){report.lifted=true;report.lift_ms=e.onset_ms;}
+            if(jolt && report.shakes<UINT16_MAX)report.shakes++;
+            report.face=(uint8_t)face;
         }
         portEXIT_CRITICAL(&lock);
         if(opened && mode==IMU_PAD){
             TickType_t tick=xTaskGetTickCount();
             if(tick-sample_tick>pdMS_TO_TICKS(40))sample_tick=tick;
             vTaskDelayUntil(&sample_tick,pdMS_TO_TICKS(20));
-        }else ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(opened?15:150));
+        }else ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(!opened?150:mode==IMU_TIMER?100:15));
     }
 }
-p_imu_report_t p_imu_poll(p_imu_mode_t mode, unsigned profile) {
+p_imu_report_t p_imu_poll(p_imu_mode_t mode) {
     if(!owner && mode!=IMU_OFF && xTaskCreate(worker,"passport_imu",3072,NULL,5,&owner)!=pdPASS)
         return (p_imu_report_t){.status=P_SENSOR_MISSING};
     portENTER_CRITICAL(&lock);
-    bool change=requested!=mode || (mode==IMU_PAD && requested_profile!=profile);
+    bool change=requested!=mode;
     if(change) {
-        requested=mode;requested_profile=profile;request_id++;stopped=false;
+        requested=mode;request_id++;stopped=false;
         report=(p_imu_report_t){.status=P_SENSOR_STARTING};
     }
-    p_imu_report_t copy=report;report.shake_ms=0;report.lifted=false;report.stroke.length=0;
+    p_imu_report_t copy=report;report.shake_ms=0;report.lifted=false;report.stroke.length=0;report.shakes=0;
     portEXIT_CRITICAL(&lock);
     if(change && owner)xTaskNotifyGive(owner);
     return copy;
 }
 bool p_imu_stop(void) {
-    (void)p_imu_poll(IMU_OFF,0);
+    (void)p_imu_poll(IMU_OFF);
     for(unsigned i=0;i<100;i++) {
         portENTER_CRITICAL(&lock);bool done=stopped;portEXIT_CRITICAL(&lock);
         if(done)return true;

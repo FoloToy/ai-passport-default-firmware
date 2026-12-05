@@ -8,11 +8,12 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "esp_log.h"
 #include <stdio.h>
 #include <string.h>
 
 static uint16_t pixels[240*12];
-static SemaphoreHandle_t sent;
+static SemaphoreHandle_t sent,drawing;
 static QueueHandle_t keys;
 static portMUX_TYPE lock=portMUX_INITIALIZER_UNLOCKED;
 static installer_screen_t screen;
@@ -54,14 +55,19 @@ static void render(void *arg) {
         installer_screen_t frame=screen;unsigned version=rev;
         portEXIT_CRITICAL(&lock);
         if(version!=drawn){
+            if(xSemaphoreTake(drawing,portMAX_DELAY)!=pdTRUE)continue;
             for(int y=0;y<320;y+=12){
                 int rows=y+12>320?320-y:12;
                 installer_band(&frame,y,rows,pixels);
                 for(int i=0;i<240*rows;i++)pixels[i]=__builtin_bswap16(pixels[i]);
                 if(esp_lcd_panel_draw_bitmap(bsp_display_panel(),0,y,240,y+rows,pixels)!=ESP_OK)break;
                 if(xSemaphoreTake(sent,pdMS_TO_TICKS(1000))!=pdTRUE)break;
-                if(y+rows==320){drawn=version;bsp_display_backlight(75);}
+                if(y+rows==320){
+                    if(!drawn)ESP_LOGI("installer_ui","first frame on panel");
+                    drawn=version;bsp_display_backlight(75);
+                }
             }
+            xSemaphoreGive(drawing);
         }
         vTaskDelay(pdMS_TO_TICKS(25));
     }
@@ -71,13 +77,17 @@ esp_err_t ui_min_init(unsigned theme,const char *name,bool can_exit) {
     if(installer_make_app_code(name,&device_code))screen.app_code=&device_code;
     if(name && strlen(name)>=4)snprintf(screen.suffix,sizeof screen.suffix,"%.4s",name+strlen(name)-4);
     esp_err_t err=bsp_display_init();if(err!=ESP_OK)return err;
-    sent=xSemaphoreCreateBinary();keys=xQueueCreate(6,sizeof(bsp_btn_t));
-    if(!sent || !keys)return ESP_ERR_NO_MEM;
+    sent=xSemaphoreCreateBinary();drawing=xSemaphoreCreateMutex();keys=xQueueCreate(6,sizeof(bsp_btn_t));
+    if(!sent || !drawing || !keys)return ESP_ERR_NO_MEM;
     esp_lcd_panel_io_callbacks_t cb={.on_color_trans_done=flushed};
     err=esp_lcd_panel_io_register_event_callbacks(bsp_display_io(),&cb,NULL);
     if(err!=ESP_OK)return err;
     err=bsp_button_init(key,NULL);if(err!=ESP_OK)return err;
     return xTaskCreate(render,"installer_ui",4096,NULL,2,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM;
+}
+void ui_min_handoff(void){
+    /* Never released: the restart follows. Without a display there is nothing to keep. */
+    if(drawing && xSemaphoreTake(drawing,pdMS_TO_TICKS(1500))==pdTRUE)bsp_display_handoff();
 }
 void ui_min_show(installer_status_t status,unsigned percent,bool can_exit,bool connected) {
     if(percent>100)percent=100;

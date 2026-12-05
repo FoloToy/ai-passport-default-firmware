@@ -10,9 +10,11 @@
 #include "passport_radio.h"
 #include "passport_power.h"
 #include "passport_runtime.h"
+#include "passport_battery.h"
 #include "bsp_display.h"
 #include "bsp_button.h"
 #include "bsp_battery.h"
+#include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -50,6 +52,21 @@ static void completed_frames(uint64_t now){
     uint32_t ticket=runtime.photo_ticket;
     if(ticket&&bsp_lvgl_presented(ticket))p_runtime_presented(&runtime,ticket,now);
 }
+static p_battery_t gauge;
+/* Returns true when the header must be redrawn. */
+static bool battery_poll(uint64_t now){
+    switch(p_battery_next(&gauge,now)){
+    case P_BATTERY_INIT:p_battery_init_result(&gauge,now,bsp_battery_init()==ESP_OK);return false;
+    case P_BATTERY_READ:{
+        int soc=bsp_battery_soc(),mv=bsp_battery_mv();
+        bool usb=usb_serial_jtag_is_connected();
+        bool changed=p_battery_sample(&gauge,now,soc,mv,usb);
+        if(changed)ESP_LOGI("passport","battery soc=%d mv=%d usb=%d charging=%d",soc,mv,usb,p_battery_charging(&gauge));
+        return changed;
+    }
+    default:return false;
+    }
+}
 void app_main(void){
     ESP_LOGI("passport","Offline v%s",P_FIRMWARE_VERSION);
     uint64_t now=now_ms();p_init(&model,0,0,(uint16_t)p_answer_count,now);
@@ -58,20 +75,24 @@ void app_main(void){
     unsigned return_focus=p_installer_returned();
     if(return_focus){model.page=P_MORE;model.home_focus=5;model.focus=return_focus;}
     else if(esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_UNDEFINED)p_boot_begin(&model);
+    ESP_LOGI("passport","start page=%u focus=%u installer_return=%u",(unsigned)model.page,(unsigned)model.focus,return_focus);
     model.audio_error=!p_audio_init();
     inputs=xQueueCreate(32,sizeof(input_t));
     if(!inputs){ESP_LOGE("passport","Cannot allocate input queue");return;}
+    /* Returning from the installer: keep its last frame lit until ours is drawn. */
+    if(return_focus)(void)bsp_display_adopt();
     ESP_ERROR_CHECK(bsp_display_init());
     if(!bsp_lvgl_init()){ESP_LOGE("passport","Cannot start display");return;}
-    const bool battery_ready=bsp_battery_init()==ESP_OK;
-    int battery=battery_ready?bsp_battery_soc():-1;
+    p_battery_init(&gauge,now);(void)battery_poll(now);(void)battery_poll(now_ms());
     ESP_ERROR_CHECK(bsp_button_init(button,NULL));
-    if(bsp_lvgl_lock(-1)){p_ui_init();p_ui_render(&model,battery,now,true);bsp_lvgl_arm_first_frame();bsp_lvgl_unlock();}
+    if(bsp_lvgl_lock(-1)){p_ui_init();p_ui_render(&model,p_battery_level(&gauge),p_battery_charging(&gauge),now,true);bsp_lvgl_arm_first_frame();bsp_lvgl_unlock();}
     const uint8_t levels[]={30,60,100};bsp_display_backlight(0);
     uint8_t previous_brightness=0;bool previous_card_error=false;
-    uint64_t next_save=0,next_battery=now+20000,next_stats=now+60000;
+    uint64_t next_save=0,next_stats=now+60000;
+    uint32_t handoff_ticket=0;uint64_t handoff_at=0;
+    p_page_t logged_page=model.page;
     for(;;){
-        now=now_ms();bool boot_was_active=model.page==P_BOOT,activity=false;
+        now=now_ms();bool boot_was_active=model.page==P_BOOT,activity=false;const uint64_t loop_start=now;
         bool was_armed=power.armed,input_ready=p_power_input_ready(&power,bsp_button_read_mv(),now);
         if(!input_ready||!was_armed){
             xQueueReset(inputs);memset(model.pressed,0,sizeof model.pressed);memset(model.suppress_release,0,sizeof model.suppress_release);
@@ -94,17 +115,24 @@ void app_main(void){
         if(boot_was_active&&model.page!=P_BOOT)p_audio_stop_boot();
         activity=p_runtime_update(&runtime,now)||activity;
         now=now_ms();
-        p_imu_mode_t motion_mode=model.page==P_FORTUNE&&!model.fortune.revealed?IMU_FORTUNE:
+        bool shaking_page=model.page==P_FORTUNE&&!model.fortune.revealed&&!model.fortune.drawn;
+        p_imu_mode_t motion_mode=shaking_page?IMU_FORTUNE:
             model.page==P_DUEL && (model.room.phase==DUEL_RULES||model.room.phase==DUEL_COUNTDOWN)?IMU_DUEL:
-            model.page==P_CONTROLLER?IMU_PROBE:model.page==P_PAD_PLAY?IMU_PAD:IMU_OFF;
-        p_imu_report_t motion=p_imu_poll(motion_mode,model.pad_profile);
+            model.page==P_PAD_PLAY?IMU_PAD:
+            model.page==P_TIMER||model.page==P_ALARM?IMU_TIMER:IMU_OFF;
+        p_imu_report_t motion=p_imu_poll(motion_mode);
         if(motion_mode!=IMU_OFF && model.sensor!=motion.status){
             model.sensor=motion.status;
-            if(model.page==P_CONTROLLER && model.focus>=p_menu_count(&model))model.focus=0;
             model.revision++;
+        }
+        if(motion_mode==IMU_TIMER && motion.status==P_SENSOR_READY){
+            uint32_t before=model.revision;
+            p_model_face(&model,motion.face==P_FACE_DOWN,now);
+            activity=activity||model.revision!=before;
         }
         if(motion_mode==IMU_PAD){
             runtime.drive=motion.drive;
+            model.pad_roll=motion.drive.roll;model.pad_pitch=motion.drive.pitch;model.pad_axes_valid=motion.drive.axes_valid;
             if(model.pad_calibrated!=motion.calibrated){model.pad_calibrated=motion.calibrated;model.revision++;}
             if(runtime.pad_active && model.pad.slot && model.pad.mode==PAD_COURT && motion.calibrated && motion.stroke.length &&
                (int32_t)(motion.stroke_ms-model.pad.claimed_at)>=0 &&
@@ -113,9 +141,13 @@ void app_main(void){
         }
         if(motion_mode==IMU_FORTUNE && motion.shake_ms) {
             p_model_shake(&model,motion.shake_ms,esp_random(),now);activity=true;
-        } else if(motion_mode==IMU_DUEL)p_room_lift(motion.lifted,motion.lift_ms,(uint32_t)now,motion.status);
-        p_audio_shake(motion_mode==IMU_FORTUNE && !model.fortune.revealed &&
+        } else if(motion_mode==IMU_DUEL){
+            p_room_lift(motion.lifted,motion.lift_ms,(uint32_t)now,motion.status);
+            p_room_shake(motion.shakes,(uint32_t)now);
+        }
+        p_audio_shake(motion_mode==IMU_FORTUNE && shaking_page &&
                       motion.status==P_SENSOR_READY && motion.moving, p_volume_percent(&model));
+        if(model.cue_pending){p_audio_cue((p_cue_t)model.cue_pending,p_volume_percent(&model));model.cue_pending=P_CUE_NONE;}
         /* Must follow input/expiry/session processing: an upload whose page was
          * left, superseded or cancelled may not receive a false display DONE. */
         completed_frames(now);
@@ -127,23 +159,31 @@ void app_main(void){
             previous_card_error=runtime.card_failed;
             if(previous_card_error)ESP_LOGW("passport","Card transport unavailable; offline features remain usable, retry is bounded");
         }
-        uint8_t brightness=!bsp_lvgl_first_frame_ready()||model.display_off?0:model.display_dim?10:levels[model.brightness_index];
+        uint8_t brightness=!bsp_lvgl_first_frame_ready()||model.display_off||model.face_down?0:model.display_dim?10:levels[model.brightness_index];
         if(brightness!=previous_brightness){bsp_display_backlight(brightness);previous_brightness=brightness;}
-        if(now>=next_battery){battery=battery_ready?bsp_battery_soc():-1;next_battery=now+20000;}
+        (void)battery_poll(now);
+        bool opening=(model.page==P_INSTALLER || model.page==P_UPDATE) && !model.installer_failed;
+        if(!opening)handoff_ticket=0;
         if(!model.display_off&&bsp_lvgl_lock(50)){
-            p_ui_render(&model,battery,now,false);
+            p_ui_render(&model,p_battery_level(&gauge),p_battery_charging(&gauge),now,false);
             uint32_t actual_photo=p_ui_photo_generation();
             uint32_t ticket=0;
             if(p_runtime_needs_frame(&runtime,actual_photo)){
                 ticket=bsp_lvgl_present_ticket();
             }
             p_runtime_rendered(&runtime,actual_photo,ticket);
+            if(opening&&!handoff_ticket){handoff_ticket=bsp_lvgl_present_ticket();handoff_at=now;}
             bsp_lvgl_unlock();
         }
-        if((model.page==P_INSTALLER || model.page==P_UPDATE) && !model.installer_failed){
+        /* Restart only once the "opening" frame is on the panel and LVGL is
+         * stopped, so the installer inherits a complete, still picture. */
+        if(opening && handoff_ticket && (bsp_lvgl_presented(handoff_ticket) || now-handoff_at>=1000) &&
+           bsp_lvgl_suspend(200)){
             if(model.dirty || model.timer_state==P_TIMER_RUNNING)(void)p_storage_save(&model,now);
             bool entered=model.page==P_UPDATE?p_update_enter(model.theme,P_FIRMWARE_VERSION):p_installer_enter(model.theme);
+            bsp_lvgl_resume();
             if(!entered){model.installer_failed=true;model.revision++;}
+            handoff_ticket=0;
         }
         if(model.dirty&&now>=next_save){
             bool ok=p_storage_save(&model,now);
@@ -163,6 +203,12 @@ void app_main(void){
             ESP_LOGI("passport","page=%u timer=%u heap=%lu min_heap=%lu",(unsigned)model.page,(unsigned)model.timer_state,
                      (unsigned long)esp_get_free_heap_size(),(unsigned long)esp_get_minimum_free_heap_size());next_stats=now+60000;
         }
+        uint64_t spent=now_ms()-loop_start;
+        if(model.page!=logged_page){
+            ESP_LOGI("passport","page %u->%u focus=%u",(unsigned)logged_page,(unsigned)model.page,(unsigned)model.focus);
+            logged_page=model.page;
+        }
+        if(spent>=120)ESP_LOGW("passport","slow loop %ums page=%u",(unsigned)spent,(unsigned)model.page);
         vTaskDelay(pdMS_TO_TICKS(p_room_page(model.page)?5:20));
     }
 }

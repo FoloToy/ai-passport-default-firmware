@@ -106,9 +106,9 @@ void p_pad_gatt_close(void) {
     connection=BLE_HS_CONN_HANDLE_NONE; generation++; subscribed=false; session=(p_pad_session_t){0};
     portEXIT_CRITICAL(&lock);
 }
-bool p_pad_ble_start(unsigned profile) {
-    if (profile>=p_pad_profile_count || esp_read_mac(mac,ESP_MAC_BT)!=ESP_OK) return false;
-    snprintf(name,sizeof name,"%s-%02X%02X",p_pad_profiles[profile].radio_prefix,mac[4],mac[5]);
+bool p_pad_ble_start(void) {
+    if (esp_read_mac(mac,ESP_MAC_BT)!=ESP_OK) return false;
+    snprintf(name,sizeof name,"%s-%02X%02X",P_PAD_RADIO_PREFIX,mac[4],mac[5]);
     return p_ble_start_pad(name);
 }
 bool p_pad_ble_stop(void) {
@@ -130,18 +130,24 @@ void p_pad_ble_poll(uint32_t now, bool sensor, bool calibrated, p_pad_view_t *vi
     view->generation=generation;
     view->claimed_at=session.claimed_at;
     view->slot=session.slot;view->mode=session.mode;view->has_screen=session.has_screen;view->screen=session.screen;
+    view->layout=session.layout;memcpy(view->values,session.values,sizeof view->values);
+    view->linked=conn!=BLE_HS_CONN_HANDLE_NONE && subscribed;
     portEXIT_CRITICAL(&lock);
     memcpy(view->name,name,sizeof name);
     view->advertising=p_ble_host_ready();
     view->failed=p_ble_host_failed();
-    if(expired)(void)ble_gap_terminate(conn,BLE_ERR_REM_USER_CONN_TERM);
-    else notify(conn,&packet);
+    /* An expired claim only ends the game session: the page keeps the link and the
+     * player leaves with a long press or by disconnecting. */
+    notify(conn,&packet);
 }
 void p_pad_ble_input(const p_pad_packet_t *packet, uint32_t expected) {
     portENTER_CRITICAL(&lock);
-    bool matches=session.mode==PAD_COURT ? (packet->bytes[0]==PAD_SWING || packet->bytes[0]==PAD_BUTTON) :
-                 packet->bytes[0]==(session.mode==PAD_RACE_AXES?PAD_DRIVE_AXES:PAD_DRIVE);
-    uint16_t conn=matches && session.slot && subscribed && generation==expected ? connection : BLE_HS_CONN_HANDLE_NONE;
+    uint8_t kind=packet->bytes[0];
+    bool matches=session.mode==PAD_COURT ? (kind==PAD_SWING || kind==PAD_BUTTON) :
+                 session.mode==PAD_MOTION ? kind==PAD_MOTION_FRAME :
+                 kind==(session.mode==PAD_RACE_AXES?PAD_DRIVE_AXES:PAD_DRIVE);
+    bool owned=session.slot ? matches : kind==PAD_BUTTON;
+    uint16_t conn=owned && subscribed && generation==expected ? connection : BLE_HS_CONN_HANDLE_NONE;
     portEXIT_CRITICAL(&lock);
     notify(conn,packet);
 }

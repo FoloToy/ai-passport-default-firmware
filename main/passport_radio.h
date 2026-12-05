@@ -17,8 +17,11 @@ bool p_radio_stop(void);
  * HR_RPS receive order: route -> valid(before receive) -> hr_receive -> RPS.
  * Sole codec owner sees generation-tagged gates and fresh 20ms ADPCM blocks.
  * Model hardware_ok=false fails audio closed (including missing send callback).
+ * Returns the radio clock after the last consumed packet. Membership must be
+ * judged no earlier than this: a HELLO that arrived after the caller sampled
+ * `now` would otherwise read as 4 billion ms old and the peer would vanish.
  */
-void p_radio_poll(hr_core_t *core,p_duel_t *duel,uint32_t now);
+uint32_t p_radio_poll(hr_core_t *core,p_duel_t *duel,uint32_t now);
 unsigned p_radio_drops(void);
 /* Recent valid voice only; discovery/idle grants do not count as user activity. */
 bool p_radio_busy(void);

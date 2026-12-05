@@ -4,6 +4,7 @@
 #include "esp_partition.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
+#include "bsp_display.h"
 #include <string.h>
 
 unsigned p_installer_returned(void)
@@ -44,6 +45,8 @@ static bool enter(unsigned theme,const char *version)
     esp_image_metadata_t metadata = {0};
     if (esp_image_verify(ESP_IMAGE_VERIFY, &position, &metadata) != ESP_OK ||
         !(version?passport_write_update(theme,version):passport_write_request(PASSPORT_INSTALL_REQUEST, theme))) return false;
+    /* Keep the opening screen lit across the reset; the installer adopts the panel. */
+    bsp_display_handoff();
     esp_restart();
     return true;
 }

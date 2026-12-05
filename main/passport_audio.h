@@ -1,10 +1,14 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "passport_cue.h"
 #define P_AUDIO_BYTES 164u
 /* One worker owns every codec operation; APIs below never access hardware. */
 bool p_audio_init(void);
 void p_audio_play(uint8_t volume);
+/* A short synthesized cue on the chime channel: replaces a chime/startup and
+ * is cancelled by p_audio_stop. */
+void p_audio_cue(p_cue_t cue, uint8_t volume);
 void p_audio_shake(bool moving, uint8_t volume);
 /* Referenced FoloToy startup (3.156375 s); zero is silent. Local stop/pause
  * cancels it; alarm/test chimes always preempt it. Expires 3300 ms after the
@@ -13,8 +17,10 @@ void p_audio_boot(uint8_t volume);
 /* Cancels only a pending/running startup; alarms and room gates survive. */
 void p_audio_stop_boot(void);
 /* Warm the codec before the countdown. Clock origin is the first accepted
- * non-silent "go" block on this device, or the visual deadline when muted. */
-void p_audio_duel_plan(bool enabled,uint32_t go);
+ * non-silent "go" block on this device, or the visual deadline when muted.
+ * A shake PK replaces the spoken "go" with a whistle and adds a closing
+ * whistle P_DUEL_SHAKE_MS after it. */
+void p_audio_duel_plan(bool enabled,uint32_t go,bool shake);
 bool p_audio_duel_onset(uint32_t go,uint32_t *at);
 /* Stops the local boot/chime; room membership and talk/listen gates survive. */
 void p_audio_stop(void);

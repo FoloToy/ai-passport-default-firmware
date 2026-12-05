@@ -33,7 +33,7 @@ static bool update_pad(p_runtime_t *r,uint64_t now){
   if(now<r->pad_retry || !close_pad(r,now,false))return false;
   if(p_radio_stop()){
    r->pad_attempted=true;
-   r->pad_active=p_pad_ble_start(m->pad_profile);
+   r->pad_active=p_pad_ble_start();
    r->pad_started_at=now;
   }
   if(!r->pad_active){
@@ -52,17 +52,13 @@ static bool update_pad(p_runtime_t *r,uint64_t now){
   uint8_t held=0;
   for(unsigned i=0;i<3;i++)if(m->pressed[i]&&!m->suppress_release[i])held|=1u<<i;
   if(now>=r->next_drive || r->drive_generation!=view.generation || held!=r->pad_held){
-   p_pad_packet_t drive=p_pad_drive_packet(&r->drive,view.mode,held,(uint32_t)now);
+   p_pad_packet_t drive=view.mode==PAD_MOTION?p_pad_motion_packet(&r->drive,held,(uint32_t)now):
+                        p_pad_drive_packet(&r->drive,view.mode,held,(uint32_t)now);
    p_pad_ble_input(&drive,view.generation);
    r->next_drive=now+40;r->pad_held=held;r->drive_generation=view.generation;
   }
  }
- if(m->pad_center_due && view.slot && view.mode==PAD_COURT){
-  const p_pad_packet_t center={{PAD_BUTTON,P_BOTTOM},2};
-  p_pad_ble_input(&center,view.generation);
- }
- m->pad_center_due=false;
- if(m->pad_key_plus_one && view.slot && view.mode==PAD_COURT){
+ if(m->pad_key_plus_one && (view.slot ? view.mode==PAD_COURT : view.linked)){
   const p_pad_packet_t key={{PAD_BUTTON,(uint8_t)(m->pad_key_plus_one-1)},2};
   p_pad_ble_input(&key,view.generation);
  }
@@ -137,7 +133,7 @@ void p_runtime_overflow(p_runtime_t*r,uint64_t now){
  p_model_t*m=r->model;
  p_room_halt_talk(now);
  memset(m->pressed,0,sizeof m->pressed);memset(m->suppress_release,0,sizeof m->suppress_release);
- m->pad_key_plus_one=0;m->pad_center_at=0;m->pad_exit_on_release=false;m->pad_center_due=false;
+ m->pad_key_plus_one=0;m->pad_hold_since=0;m->pad_exit_hint=false;
 }
 bool p_runtime_busy(const p_runtime_t*r){return r->pad_stop_retry || (r->pad_active&&r->model->pad.slot)||r->card_stop_pending||(r->card_active&&(p_card_busy()||r->card.pending_photo_generation));}
 bool p_runtime_needs_frame(const p_runtime_t*r,uint32_t ui_gen){

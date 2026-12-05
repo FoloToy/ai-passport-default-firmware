@@ -114,14 +114,15 @@ static void receive_and_rps_case(void) {
  /* Feed this real outgoing HELLO to peer, then address a real RPS envelope. */
  hr_identity_frame_t f;assert(hr_identity_unpack(&f,last_wire,last_length));
  assert(hr_identity_route(&peer,&f,c.mac,100));(void)hr_receive(&peer,&f.p,c.mac,-60,100);
- p_duel_init(&remote,peer_mac,202,2000,100);assert(p_duel_invite(&remote,c.mac,101,100));
+ p_duel_init(&remote,peer_mac,202,2000,100);assert(p_duel_invite(&remote,c.mac,101,P_GAME_DRAW,100));
  uint8_t payload[164]={0};assert(p_duel_emit(&remote,100,payload,sizeof(payload))==84);
  hr_packet_t invitation;assert(hr_rps_packet(&peer,&invitation,(uint8_t)find(&peer,c.mac),payload,100));
  inject(&peer,&invitation);clock_ms=101;p_radio_poll(&c,&r,0);
  assert(r.phase==DUEL_RULES&&!memcmp(r.peer_mac,peer_mac,6)&&r.peer_boot==202);
  unsigned drops=p_radio_drops();
  for(unsigned i=0;i<26;i++)inject(&peer,&hello);assert(p_radio_drops()>=drops+2);
- clock_ms=400;p_radio_poll(&c,&r,0);assert(p_radio_drops()>=drops+26);
+ /* Presence survives a repaint-length delay; only frames older than 1 s are stale. */
+ clock_ms=1200;p_radio_poll(&c,&r,0);assert(p_radio_drops()>=drops+26);
  /* With no further receive, poll must still expire stale room members/RPS. */
  clock_ms=4000;p_radio_poll(&c,&r,0);assert(r.phase==DUEL_EXPIRED&&!hr_room_member(&c,(uint8_t)id,4000));
  assert(!p_radio_busy());assert(p_radio_stop());clean();

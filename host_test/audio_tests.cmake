@@ -3,6 +3,7 @@ find_package(Threads REQUIRED)
 add_executable(test_audio_owner
     ${CMAKE_CURRENT_LIST_DIR}/audio_owner_tests.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_audio.c
+    ${CMAKE_CURRENT_LIST_DIR}/../main/passport_cue.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_cues_data.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio_data.c
@@ -57,3 +58,9 @@ add_test(NAME output_audio_assets COMMAND ${Python3_EXECUTABLE}
 
 add_test(NAME duel_spoken_cues COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_LIST_DIR}/../tools/build_duel_audio.py --check)
+
+add_executable(test_cue ${CMAKE_CURRENT_LIST_DIR}/test_cue.c ${CMAKE_CURRENT_LIST_DIR}/../main/passport_cue.c)
+target_include_directories(test_cue PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../main)
+target_compile_options(test_cue PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(test_cue m)
+add_test(NAME synthesized_cues COMMAND test_cue)

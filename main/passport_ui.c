@@ -13,6 +13,7 @@
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 /* Colors are shared by every native screen; photographs and QR modules keep
  * their original bytes. Light themes use an explicit dark-on-light ink pair. */
@@ -42,6 +43,7 @@ static unsigned action_count;
 static uint32_t last_revision=UINT32_MAX;
 static uint64_t last_second=UINT64_MAX, last_motion=UINT64_MAX;
 static int last_battery=-2;
+static bool last_charging;
 static int last_page=-1;
 static p_card_info_t card_info;
 static bool last_card_ble;
@@ -50,16 +52,17 @@ static lv_image_dsc_t photo_dsc,avatar_dsc;
 uint32_t p_ui_photo_generation(void){return photo_lease;}
 static lv_obj_t *boot_logo;
 static int boot_top;
-static lv_obj_t *jar_image,*shake_fill,*duel_sprite;
-static bool last_revealed;
+static lv_obj_t *jar_image,*shake_fill,*shake_hint,*drawn_stick,*drawn_slip,*duel_sprite;
+static unsigned last_fortune_stage,shown_hint;
+static int stick_from,stick_to,shown_stick_y,shown_open,stick_mouth;
 static unsigned drawn_focus,shown_jar_ms,duel_pose;
 static p_sensor_status_t drawn_sensor;
 static p_duel_phase_t drawn_duel_phase;
 static p_duel_result_t drawn_result;
 static uint64_t pose_start;
 
-static lv_obj_t *box(int x,int y,int w,int h,uint32_t color,int radius) {
-    lv_obj_t *o=lv_obj_create(root);
+static lv_obj_t *box_in(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,int radius) {
+    lv_obj_t *o=lv_obj_create(parent);
     lv_obj_remove_style_all(o);
     lv_obj_set_pos(o,x,y);lv_obj_set_size(o,w,h);
     lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
@@ -68,6 +71,7 @@ static lv_obj_t *box(int x,int y,int w,int h,uint32_t color,int radius) {
     lv_obj_remove_flag(o,LV_OBJ_FLAG_SCROLLABLE);
     return o;
 }
+static lv_obj_t *box(int x,int y,int w,int h,uint32_t color,int radius){return box_in(root,x,y,w,h,color,radius);}
 
 static lv_obj_t *text(int x,int y,int w,const char *s,const lv_font_t *font,uint32_t color,lv_text_align_t align) {
     lv_obj_t *o=lv_label_create(root);
@@ -147,19 +151,23 @@ static void panel(int x,int y,int w,int h,bool selected) {
     }
 }
 /* At 240 px, a chamfered panel is indistinguishable from the tiny battery head.
- * Use an unbroken two-pixel body, a protruding terminal and an exact number. */
+ * Use an unbroken two-pixel body, a protruding terminal and four level cells,
+ * without a number. Charging replaces the cells with a bolt.
+ * Before the first reading only the empty outline is shown, never a dash. */
 static void battery_status(int value) {
     bool valid=value>=0&&value<=100;
-    char label[8]="--";
-    if(valid)snprintf(label,sizeof label,"%d%%",value);
-    text(126,6,59,label,&p_font_20,valid?INK:MUTED,LV_TEXT_ALIGN_RIGHT);
     lv_obj_t *body=box(190,9,33,15,BG,0);
     lv_obj_set_style_radius(body,2,0);
     lv_obj_set_style_border_width(body,2,0);
     lv_obj_set_style_border_color(body,lv_color_hex(INK),0);
     lv_obj_set_style_border_opa(body,LV_OPA_COVER,0);
     box(223,13,4,7,INK,0);
-    if(!valid){box(200,15,12,2,MUTED,0);return;}
+    uint32_t charge=simple_theme()?(ui_theme==P_THEME_PINK?0x2f9b57:0xa4ef57):LIME;
+    if(last_charging){
+        const lv_point_precise_t bolt[]={{9,0},{2,6},{9,6},{2,12}};
+        stroke(201,10,bolt,4,charge,3);return;
+    }
+    if(!valid)return;
     int lit=(value+24)/25;
     for(int i=0;i<4;i++) box(194+i*7,13,5,7,i<lit?(value<=15?PINK:simple_theme()?0xa4ef57:LIME):LINE,0);
 }
@@ -234,7 +242,7 @@ static void controller_mark(int x,int y,uint32_t color,uint32_t detail) {
     stroke(x,y,wave1,3,detail,2);stroke(x,y,wave2,2,color,2);
 }
 static void home(const p_model_t *m,int battery,uint64_t now) {
-    header("即刻开玩",battery);
+    header("Motion Play",battery);
     if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,40,44,PINK);theme_icon(P_ICON_STAR,188,44,PINK);}
     const char *names[]={"摇一摇抽签","名片相册","番茄钟","多人房间","体感手柄","更多玩法"};
     const lv_image_dsc_t *icons[]={NULL,&p_art_nav_card,&p_art_nav_timer,
@@ -267,22 +275,55 @@ static void motion_only_hint(int y, uint32_t color) {
     text(6,y,228,motion_only,&p_font_20,color,LV_TEXT_ALIGN_CENTER);
 }
 
+static unsigned fortune_stage(const p_model_t *m){return m->fortune.revealed?2u:m->fortune.drawn?1u:0u;}
 static void shake_frame(unsigned ms, bool onboarding) {
     static const int8_t dx[]={0,-4,-8,-4,0,5,9,4};
     static const int8_t dy[]={0,-3,0,-2,0,-3,0,-1};
+    /* The hint tracks progress, so a pause mid-shake reads as "keep going". */
+    static const char *const hints[]={"摇一摇抽签","继续摇…","快出签了…"};
     unsigned pose=(ms/62)%8;
     lv_obj_set_pos(jar_image,70+dx[pose],(onboarding ? 103 : 106)+dy[pose]);
     lv_obj_set_width(shake_fill,ms?1+(int)(ms*181/P_FORTUNE_TARGET_MS):1);
     if(ms)lv_obj_remove_flag(shake_fill,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(shake_fill,LV_OBJ_FLAG_HIDDEN);
+    unsigned hint=!ms?0u:ms*10u<P_FORTUNE_TARGET_MS*6u?1u:2u;
+    if(hint!=shown_hint){lv_label_set_text(shake_hint,hints[hint]);shown_hint=hint;}
     shown_jar_ms=ms;
 }
-static void fortune(const p_model_t *m) {
+/* The stick climbs out of the jar mouth, pauses, then opens into the slip the
+ * answer is printed on; the reveal lands on exactly that rectangle. */
+enum {STICK_RISE_MS=800,SLIP_OPEN_AT=950,SLIP_OPEN_MS=600};
+_Static_assert(SLIP_OPEN_AT+SLIP_OPEN_MS<P_FORTUNE_DRAW_MS,"The open slip must rest before the answer appears");
+static unsigned eased(uint64_t age,unsigned from,unsigned length,bool out) {
+    if(age<=from)return 0;
+    if(age>=from+length)return 1000;
+    unsigned t=(unsigned)(age-from)*1000u/length,left=1000u-t;
+    if(out)return 1000u-left*left/1000u*left/1000u;
+    return t<500u?4u*t*t/1000u*t/1000u:1000u-4u*left*left/1000u*left/1000u;
+}
+static int lerp(int from,int to,unsigned permille){return from+(to-from)*(int)permille/1000;}
+static void drawn_frame(const p_model_t *m,uint64_t now) {
+    uint64_t age=now>m->fortune_drawn_at?now-m->fortune_drawn_at:0;
+    int y=lerp(stick_from,stick_to,eased(age,0,STICK_RISE_MS,true));
+    if(y!=shown_stick_y){lv_obj_set_y(drawn_stick,y);shown_stick_y=y;}
+    int open=(int)eased(age,SLIP_OPEN_AT,SLIP_OPEN_MS,false);
+    if(open==shown_open)return;
+    shown_open=open;
+    if(!open){lv_obj_add_flag(drawn_slip,LV_OBJ_FLAG_HIDDEN);lv_obj_remove_flag(drawn_stick,LV_OBJ_FLAG_HIDDEN);}
+    else {lv_obj_remove_flag(drawn_slip,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(drawn_stick,LV_OBJ_FLAG_HIDDEN);}
+    int top=72+stick_to;
+    lv_obj_set_pos(drawn_slip,lerp(109,17,(unsigned)open),lerp(top,84,(unsigned)open));
+    lv_obj_set_size(drawn_slip,lerp(22,206,(unsigned)open),lerp(stick_mouth-top,151,(unsigned)open));
+    lv_obj_set_style_radius(drawn_slip,lerp(4,8,(unsigned)open),0);
+    lv_obj_set_style_image_opa(jar_image,(lv_opa_t)(255*(1000-open)/1000),0);
+}
+static void fortune(const p_model_t *m,uint64_t now) {
     bool result=m->fortune.revealed;
+    bool drawn=m->fortune.drawn && !result;
     bool onboarding=m->fortune.tutorial;
     const char *title=result?"幸运签":"摇一摇抽签";
     if(onboarding)header(title,last_battery);
-    else compact_title(title,!result||m->focus==1);
+    else compact_title(title,(!result&&!drawn)||m->focus==1);
     if(result) {
         uint32_t paper=ui_theme==P_THEME_GREEN?0xe4f2d8:ui_theme==P_THEME_PINK?0xffe8ef:0xffeac0;
         uint32_t ink=ui_theme==P_THEME_GREEN?0x183e31:ui_theme==P_THEME_PINK?0x67314b:0x432f42;
@@ -313,13 +354,32 @@ static void fortune(const p_model_t *m) {
             button_at(123,252,104,36,m->focus==1,"进入首页",true);
         }else button_at(27,251,186,38,m->focus==0,"再抽一次",true);
         nav_hint();
+    } else if(drawn) {
+        int jar_y=onboarding?103:106;
+        uint32_t paper=ui_theme==P_THEME_GREEN?0xe4f2d8:ui_theme==P_THEME_PINK?0xffe8ef:0xffeac0;
+        uint32_t seal=ui_theme==P_THEME_GREEN?0x257957:ui_theme==P_THEME_PINK?0xaf4775:0xa84935;
+        jar_image=lv_image_create(root);lv_image_set_src(jar_image,&p_fortune_jar[ui_theme]);
+        lv_obj_set_pos(jar_image,70,jar_y);
+        /* Clipped at the rim, the chosen stick rises in front of the others. */
+        stick_mouth=jar_y+67;
+        lv_obj_t *mouth=box(0,72,240,stick_mouth-72,0,0);
+        lv_obj_set_style_bg_opa(mouth,LV_OPA_TRANSP,0);
+        stick_from=stick_mouth-72;stick_to=10;shown_stick_y=INT32_MIN;shown_open=-1;
+        drawn_stick=box_in(mouth,109,stick_from,22,104,paper,4);
+        box_in(drawn_stick,0,0,22,24,seal,4);
+        box_in(drawn_stick,5,32,12,2,seal,0);
+        drawn_slip=box(109,72+stick_to,22,stick_mouth-72-stick_to,paper,4);
+        drawn_frame(m,now);
+        center(257,"签已摇出",&p_font_20,CYAN);
+        box(27,291,186,10,ui_theme==P_THEME_GREEN?0x315440:ui_theme==P_THEME_PINK?0xe7c5d6:LINE,5);
+        box(29,293,182,6,CYAN,3);
     } else {
         bool available=m->sensor!=P_SENSOR_MISSING;
         if(available)center(onboarding?65:78,"先想好你的问题",&p_font_20,INK);
         jar_image=lv_image_create(root);lv_image_set_src(jar_image,&p_fortune_jar[ui_theme]);
         lv_obj_set_pos(jar_image,70,onboarding?103:106);
         if(available){
-            center(257,"摇一摇抽签",&p_font_20,INK);
+            shake_hint=text(20,257,200,"摇一摇抽签",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);shown_hint=0;
             box(27,291,186,10,ui_theme==P_THEME_GREEN?0x315440:ui_theme==P_THEME_PINK?0xe7c5d6:LINE,5);
             shake_fill=box(29,293,1,6,CYAN,3);
             shown_jar_ms=UINT32_MAX;
@@ -434,38 +494,55 @@ static void timer(const p_model_t *m,uint64_t now) {
     unsigned filled=total&&total>=rem?(unsigned)((uint64_t)(total-rem)*16/total):0;
     for(unsigned i=0;i<16;i++)box(31+(int)i*11,155,8,4,i<filled?LIME:LINE,0);
     const char *action=m->timer_state==P_TIMER_RUNNING?"暂停计时":m->timer_state==P_TIMER_PAUSED?"继续计时":m->phase==P_FOCUS?"开始专注":"开始休息";
-    row(0,m->focus,171,35,action);row(1,m->focus,212,35,"重新开始");row(2,m->focus,253,35,"调整时长");
-    if(m->storage_error)footer("设置暂未保存");else nav_hint();
+    row(0,m->focus,171,35,action);row(1,m->focus,212,35,"重置计时");row(2,m->focus,253,35,"调整时长");
+    if(m->storage_error)footer("设置暂未保存");
+    else if(m->sensor==P_SENSOR_READY)
+        footer(m->timer_state==P_TIMER_RUNNING?"屏幕扣下熄屏 · 翻开查看":
+               m->timer_state==P_TIMER_PAUSED?(m->phase==P_FOCUS?"屏幕扣下继续专注":"屏幕扣下继续休息"):
+               m->phase==P_FOCUS?"屏幕扣下开始专注":"屏幕扣下开始休息");
+    else nav_hint();
 }
 static void timer_settings(const p_model_t *m) {
     bool focus=m->page==P_TIMER_FOCUS;char s[64];
     if(m->page==P_TIMER_SETTINGS) {
-        compact_title("时长设置",m->focus==3);
-        center(80,m->timer_state==P_TIMER_RUNNING||m->timer_state==P_TIMER_PAUSED?"修改从下轮生效":"为下一轮安排时间",&p_font_20,MUTED);
-        snprintf(s,sizeof s,"专注  %u 分钟",m->timer_draft_focus_minutes);row(0,m->focus,125,36,s);
-        snprintf(s,sizeof s,"休息  %u 分钟",m->timer_draft_break_minutes);row(1,m->focus,166,36,s);
-        row(2,m->focus,230,40,"保存设置");
-    } else {
-        compact_title(focus?"专注时长":"休息时长",m->focus==5);
-        snprintf(s,sizeof s,"%u",focus?m->timer_draft_focus_minutes:m->timer_draft_break_minutes);
-        center(76,s,&p_font_64,CYAN);
-        center(151,focus?"1 至 120 分钟":"1 至 60 分钟",&p_font_20,MUTED);
-        const char *d[]={"-5","-1","+1","+5"};
-        for(unsigned i=0;i<4;i++)button_at(17+(int)i*52,184,49,36,m->focus==i,d[i],true);
-        row(4,m->focus,238,38,"确定时长");
+        compact_title("调整时长",m->focus==2);
+        bool started=m->timer_state==P_TIMER_RUNNING||m->timer_state==P_TIMER_PAUSED;
+        center(84,started?"本轮不变，下轮生效":"选中一项进入调整",&p_font_20,MUTED);
+        snprintf(s,sizeof s,"专注  %u 分钟",m->focus_minutes);row(0,m->focus,130,40,s);
+        snprintf(s,sizeof s,"休息  %u 分钟",m->break_minutes);row(1,m->focus,180,40,s);
+        nav_hint();
+        return;
     }
-    nav_hint();
+    /* No focus to move: the three keys map straight to minus, plus and save. */
+    compact_title(focus?"专注时长":"休息时长",false);
+    snprintf(s,sizeof s,"%u",focus?m->timer_draft_focus_minutes:m->timer_draft_break_minutes);
+    center(78,s,&p_font_64,CYAN);
+    center(150,focus?"分钟（1 至 120）":"分钟（1 至 60）",&p_font_20,MUTED);
+    static const char *const keys[]={"上键","中键","下键"};
+    static const char *const actions[]={"减少","增加","保存"};
+    for(int i=0;i<3;i++){
+        int y=186+i*34;
+        button_at(17,y,206,30,i==2,"",false);
+        text(31,y+3,64,keys[i],&p_font_20,i==2?SELECTED_INK:MUTED,LV_TEXT_ALIGN_LEFT);
+        text(95,y+3,114,actions[i],&p_font_20,i==2?SELECTED_INK:INK,LV_TEXT_ALIGN_RIGHT);
+    }
+    footer("按住上键或中键可连续调整");
 }
 static void alarm(const p_model_t *m) {
     compact_title(m->phase==P_FOCUS?"专注完成":"休息结束",m->focus==2);art(88,80,&p_art_tomato_64);
     center(152,m->audio_error?"铃声暂不可用":m->alarm_active?"按任意键停止铃声":"准备好下一轮了吗",&p_font_20,m->audio_error?LIME:INK);
     row(0,m->focus,198,38,m->phase==P_FOCUS?"开始休息":"开始专注");
-    row(1,m->focus,246,38,"再来一轮");nav_hint();
+    row(1,m->focus,246,38,"再来一轮");
+    if(m->sensor==P_SENSOR_READY)footer(m->phase==P_FOCUS?"屏幕扣下开始休息":"屏幕扣下开始专注");
+    else nav_hint();
 }
 static void reset(const p_model_t *m) {
-    compact_title("重新开始",m->focus==0);art(88,88,&p_art_tomato_64);
-    center(169,"本轮将从头计时",&p_font_20,INK);
-    row(1,m->focus,231,40,"重新开始");nav_hint();
+    compact_title("重置计时",m->focus==0);art(88,84,&p_art_tomato_64);
+    char s[48];unsigned minutes=(unsigned)(p_phase_duration(m)/60000u);
+    snprintf(s,sizeof s,"计时回到 %02u:00",minutes);
+    center(160,s,&p_font_20,INK);
+    center(190,m->sensor==P_SENSOR_READY?"按开始或扣下再计时":"按「开始」再计时",&p_font_20,MUTED);
+    row(1,m->focus,234,40,"确认重置");nav_hint();
 }
 
 /* Exact reference wordmark, black background and fixed brand pink. No theme
@@ -484,69 +561,203 @@ static void boot(const p_model_t *m,uint64_t now){
     lv_obj_set_pos(boot_logo,48,-31);boot_top=-31;boot_update(m,now);
 }
 
-static void shuttle_mark(void) {
-    const lv_point_precise_t cork[]={{4,30},{13,38},{10,43},{5,45},{1,42},{0,37},{4,30}};
-    const lv_point_precise_t skirt[]={{4,30},{11,2},{16,5},{21,0},{26,5},{32,2},{35,7},{40,7},{39,14},{45,17},{13,38},{4,30}};
-    const lv_point_precise_t quills[]={{10,32},{21,5},{10,32},{32,7},{10,32},{39,15}};
-    stroke(99,101,cork,7,CYAN,3);stroke(99,101,skirt,12,CYAN,2);
-    stroke(99,101,quills,6,PINK,1);
-    box(78,148,18,2,LINE,0);box(86,154,10,2,PINK,0);
-}
-static void steering_wheel(void){
-    box(93,92,54,54,CYAN,27);box(97,96,46,46,BG,23);
-    const lv_point_precise_t rim[]={{0,0},{14,4},{21,14},{28,4},{42,0}};
-    const lv_point_precise_t spoke[]={{0,0},{0,10}};
-    stroke(99,113,rim,5,CYAN,3);stroke(120,129,spoke,2,CYAN,3);
-    box(116,92,8,4,PINK,1);
-}
-static void controller_menu(const p_model_t *m) {
-    bool missing=m->sensor==P_SENSOR_MISSING;
-    compact_title("体感手柄",missing || m->focus==p_pad_profile_count);
-    if(missing){
-        controller_mark(99,110,CYAN,PINK);
-        center(181,"本功能仅支持 motion 版",&p_font_20,INK);
-        footer("下键返回");return;
-    }
-    if(m->focus==1)steering_wheel();else shuttle_mark();
-    center(164,"选择要连接的玩法",&p_font_20,MUTED);
-    unsigned first=m->focus<p_pad_profile_count && m->focus>0?m->focus-1:0;
-    for(unsigned i=first;i<p_pad_profile_count && i<first+2;i++)
-        row(i,m->focus,200+(int)(i-first)*40,37,p_pad_profiles[i].title);
-    nav_hint();
-}
 static bool score_value(const char *s) {
     return strlen(s)<=6 && strchr(s,':') && strspn(s,"0123456789: ")==strlen(s);
 }
-static void controller_play(const p_model_t *m) {
+/* Holding the bottom key is the one exit while a page owns the pad. The bar fills
+ * from the hint to the exit, so a short game press never quits by surprise. */
+static lv_obj_t *exit_fill;
+static int exit_track;
+static void exit_tick(const p_model_t *m,uint64_t now) {
+    if(!exit_fill)return;
+    uint64_t age=now>m->pad_hold_since?now-m->pad_hold_since:0;
+    unsigned span=P_PAD_EXIT_MS-P_PAD_EXIT_HINT_MS,past=age>P_PAD_EXIT_HINT_MS?(unsigned)(age-P_PAD_EXIT_HINT_MS):0;
+    if(past>span)past=span;
+    lv_obj_set_width(exit_fill,1+(exit_track-1)*(int)past/(int)span);
+}
+static void exit_overlay(const p_model_t *m,uint64_t now,int w,int h) {
+    int x=24,y=h/2-46,width=w-48;
+    lv_obj_t *o=box(x,y,width,92,BG,10);
+    lv_obj_set_style_border_width(o,2,0);lv_obj_set_style_border_color(o,lv_color_hex(PINK),0);
+    text(x,y+16,width,"继续按住退出…",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    exit_track=width-48;box(x+24,y+60,exit_track,8,LINE,4);
+    exit_fill=box(x+24,y+60,1,8,PINK,4);exit_tick(m,now);
+}
+
+/* Page-described widget screen (PAD_CAP_WIDGETS, wire-compatible with Tideline).
+ * The page picks widgets, labels, sources and grip; the device owns geometry, so a
+ * new game needs no firmware update. Key cells sit beside the physical keys. */
+static bool widget_on;
+static lv_obj_t *widget_fill[PAD_WIDGET_MAX],*widget_number[PAD_WIDGET_MAX],*widget_cell[3],*widget_guard;
+static int32_t widget_shown[PAD_WIDGET_MAX],widget_track[PAD_WIDGET_MAX];
+static uint8_t widget_keys;
+static int widget_guard_index,widget_guard_count;
+static bool widget_guard_shown;
+/* KEYS labels read "bottom|middle|top" key: left to right in the racing grip. */
+static const uint8_t label_bits[3]={4,2,1};
+static void set_rotation(unsigned rotation) {
+    lv_display_t *d=lv_obj_get_display(root);
+    if(lv_display_get_rotation(d)!=(lv_display_rotation_t)rotation)lv_display_set_rotation(d,(lv_display_rotation_t)rotation);
+    int w=rotation&1?320:240,h=rotation&1?240:320;
+    if(lv_obj_get_width(root)!=w||lv_obj_get_height(root)!=h)lv_obj_set_size(root,w,h);
+}
+static uint8_t held_keys(const p_model_t *m) {
+    uint8_t held=0;
+    for(unsigned i=0;i<3;i++)if(m->pressed[i]&&!m->suppress_release[i])held|=(uint8_t)(1u<<i);
+    return held;
+}
+static bool widget_source(const p_model_t *m,uint8_t src,float *out) {
+    if(src<PAD_VALUE_SLOTS){*out=m->pad.values[src];return true;}
+    if(!m->pad_axes_valid)return false;
+    *out=src==PAD_SRC_ROLL?m->pad_roll:m->pad_pitch;return true;
+}
+static void widget_tick(const p_model_t *m) {
+    const pad_layout_t *l=&m->pad.layout;
+    if(widget_guard) {
+        const pad_widget_t *g=&l->widget[widget_guard_index];float v=0;
+        bool bad=widget_source(m,g->src,&v) && fabsf(v)>(g->range?g->range:60);
+        widget_guard_count=bad==widget_guard_shown?0:widget_guard_count+1;
+        /* About 300 ms to show and 200 ms to clear at the 50 Hz render loop. */
+        if(widget_guard_count>=(bad?15:10)) {
+            widget_guard_shown=bad;widget_guard_count=0;
+            if(bad)lv_obj_remove_flag(widget_guard,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(widget_guard,LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    for(unsigned i=0;i<l->count;i++) {
+        const pad_widget_t *wd=&l->widget[i];float v=0;
+        bool known=widget_source(m,wd->src,&v);
+        if(widget_number[i]) {
+            int32_t n=known?(int32_t)lroundf(v):INT32_MIN;
+            if(n!=widget_shown[i]){widget_shown[i]=n;if(known)lv_label_set_text_fmt(widget_number[i],"%ld",(long)n);else lv_label_set_text(widget_number[i],"--");}
+        } else if(widget_fill[i]) {
+            float f=known?v/(wd->range?wd->range:100):0;
+            int32_t x,width,half=widget_track[i]/2;
+            if(wd->type==PAD_W_BAR){f=fmaxf(-1,fminf(1,f));int32_t px=(int32_t)lroundf(f*half);x=px<0?half+px:half;width=px<0?-px:px;}
+            else{f=fmaxf(0,fminf(1,f));x=0;width=(int32_t)lroundf(f*widget_track[i]);}
+            if(x*1000+width!=widget_shown[i]){widget_shown[i]=x*1000+width;lv_obj_set_x(widget_fill[i],x);lv_obj_set_width(widget_fill[i],width);}
+        }
+    }
+    uint8_t held=held_keys(m);
+    if(widget_cell[0] && held!=widget_keys) {
+        widget_keys=held;
+        for(unsigned k=0;k<3;k++)lv_obj_set_style_bg_color(widget_cell[k],lv_color_hex(held&label_bits[k]?PINK:PALE),0);
+    }
+}
+static lv_obj_t *clip_line(int x,int y,int w,const char *s,const lv_font_t *font,uint32_t color) {
+    lv_obj_t *o=text(x,y,w,s,font,color,LV_TEXT_ALIGN_LEFT);
+    lv_label_set_long_mode(o,LV_LABEL_LONG_MODE_CLIP);lv_obj_set_height(o,font->line_height);
+    return o;
+}
+static void widget_screen(const p_model_t *m,uint64_t now) {
+    const p_pad_view_t *v=&m->pad;const pad_layout_t *l=&v->layout;
+    unsigned r=l->rotation&3u;set_rotation(r);widget_on=true;
+    int w=r&1?320:240,h=r&1?240:320,keys=-1,rows=0;
+    widget_guard_index=-1;
+    for(unsigned i=0;i<l->count;i++){
+        widget_shown[i]=INT32_MIN;
+        if(l->widget[i].type==PAD_W_KEYS)keys=(int)i;
+        else if(l->widget[i].type==PAD_W_GUARD)widget_guard_index=(int)i;
+        else rows++;
+    }
+    /* Keys lie on the right edge when upright: rotation 1 puts them at the bottom. */
+    int strip=keys<0?0:r&1?44:72;
+    int x0=14+(r==2?strip:0),x1=w-14-(r==0?strip:0),y0=8+(r==3?strip:0),y1=h-8-(r==1?strip:0);
+    char title[24];snprintf(title,sizeof title,"P%u · 体感手柄",v->slot);
+    clip_line(x0,y0,x1-x0,v->has_screen?v->screen.line[0]:title,&p_font_20,CYAN);
+    int top=y0+28;
+    if(v->has_screen){
+        const char *value=v->screen.line[1];bool digits=value[0]&&strspn(value,"0123456789 :.-/")==strlen(value);
+        clip_line(x0,top,x1-x0,value,digits?&p_font_24:&p_font_20,INK);
+        clip_line(x0,top+30,x1-x0,v->screen.line[2],&p_font_20,MUTED);top+=60;
+    }
+    int row_h=rows?(y1-top)/rows:0;if(row_h>40)row_h=40;
+    int caption=76,content=x0+caption+8,content_w=x1-content;
+    for(unsigned i=0,row_i=0;i<l->count;i++){
+        const pad_widget_t *wd=&l->widget[i];
+        widget_fill[i]=widget_number[i]=NULL;
+        if(wd->type==PAD_W_KEYS||wd->type==PAD_W_GUARD)continue;
+        int y=top+(int)row_i++*row_h;
+        if(wd->type==PAD_W_TEXT){clip_line(x0,y+(row_h-24)/2,x1-x0,wd->label,&p_font_20,wd->range?INK:MUTED);continue;}
+        clip_line(x0,y+(row_h-24)/2,caption,wd->label,&p_font_20,MUTED);
+        if(wd->type==PAD_W_NUMBER){widget_number[i]=clip_line(content,y+(row_h-28)/2,content_w,"--",&p_font_24,INK);continue;}
+        lv_obj_t *track=box(content,y+(row_h-10)/2,content_w,10,LINE,5);widget_track[i]=content_w;
+        if(wd->type==PAD_W_BAR)box_in(track,content_w/2-1,0,2,10,MUTED,0);
+        widget_fill[i]=box_in(track,0,0,0,10,PINK,5);
+    }
+    widget_cell[0]=NULL;
+    if(keys>=0){
+        char labels[PAD_LABEL_MAX+1];snprintf(labels,sizeof labels,"%s",l->widget[keys].label);
+        const char *part[3]={labels,"",""};char *rest=labels;
+        for(unsigned k=1;k<3&&rest;k++){char *bar=strchr(rest,'|');if(bar){*bar='\0';part[k]=rest=bar+1;}else rest=NULL;}
+        for(unsigned k=0;k<3;k++){
+            /* Physical slot of the key labelled k, counted left to right or top to bottom. */
+            unsigned slot=(r==1||r==2)?k:2-k;int cx,cy,cw,ch;
+            if(r&1){cw=(w-40)/3;ch=36;cx=14+(int)slot*(cw+6);cy=r==1?h-ch-6:6;}
+            else{cw=strip-12;ch=52;cx=r==0?w-cw-6:6;cy=h/2-ch*3/2-6+(int)slot*(ch+6);}
+            widget_cell[k]=box(cx,cy,cw,ch,PALE,6);
+            lv_obj_set_style_border_width(widget_cell[k],1,0);lv_obj_set_style_border_color(widget_cell[k],lv_color_hex(LINE),0);
+            lv_obj_t *t=clip_line(cx+2,cy+(ch-24)/2,cw-4,part[k],&p_font_20,INK);lv_obj_set_style_text_align(t,LV_TEXT_ALIGN_CENTER,0);
+        }
+        widget_keys=0xff;
+    }
+    widget_guard=NULL;widget_guard_shown=false;widget_guard_count=0;
+    if(widget_guard_index>=0){
+        widget_guard=box(x0,h/2-34,x1-x0,68,PINK,10);
+        lv_obj_t *t=lv_label_create(widget_guard);lv_obj_remove_style_all(t);
+        lv_obj_set_style_text_font(t,&p_font_20,0);lv_obj_set_style_text_color(t,lv_color_hex(BG),0);
+        lv_obj_set_style_text_align(t,LV_TEXT_ALIGN_CENTER,0);lv_label_set_long_mode(t,LV_LABEL_LONG_MODE_CLIP);
+        lv_obj_set_pos(t,0,22);lv_obj_set_size(t,x1-x0,p_font_20.line_height);
+        lv_label_set_text(t,l->widget[widget_guard_index].label);
+        lv_obj_add_flag(widget_guard,LV_OBJ_FLAG_HIDDEN);
+    }
+    widget_tick(m);
+    if(m->pad_exit_hint)exit_overlay(m,now,w,h);
+}
+
+/* One generic controller. Before a page connects it only explains how to find it.
+ * A linked zone page without a game gets the keys for choosing one; once a game
+ * claims the pad everything shown comes from the page, or a neutral mode summary. */
+static void controller_play(const p_model_t *m,uint64_t now) {
     const p_pad_view_t *v=&m->pad;
-    bool race=v->slot?v->mode!=PAD_COURT:m->pad_profile==1;
-    compact_header(v->slot?p_pad_profiles[race?1:0].title:p_pad_profiles[m->pad_profile].title,true,v->slot && race);
-    if(m->sensor==P_SENSOR_MISSING && !v->slot){
-        center(142,"本功能仅支持 motion 版",&p_font_20,INK);footer("下键返回");return;
-    }
-    if(m->sensor==P_SENSOR_STARTING && !v->slot){
-        center(142,"正在检测体感",&p_font_24,INK);footer("下键返回");return;
-    }
-    if(v->failed){
-        center(134,"正在重试蓝牙",&p_font_24,PINK);footer("下键返回");return;
+    if(v->slot && v->layout.count){widget_screen(m,now);return;}
+    bool live=v->slot || v->linked;
+    compact_header("体感手柄",!live,live);
+    if(!v->slot && v->linked){
+        controller_mark(99,82,CYAN,PINK);
+        center(130,"已连接网页",&p_font_24,INK);
+        cut_frame(14,170,212,78,CYAN,2);
+        center(182,"在网页上选择游戏",&p_font_20,CYAN);
+        text(8,212,224,"上中切换 · 下键进入",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        footer("长按下键 3 秒退出");
+        if(m->pad_exit_hint)exit_overlay(m,now,240,320);
+        return;
     }
     if(!v->slot){
-        center(85,race?"在电脑上打开车库":"在电脑上打开球场",&p_font_20,INK);
-        center(115,race?"点「连接手柄」":"点「配对 P1」",&p_font_20,INK);
-        center(148,"选择同名手柄",&p_font_16,MUTED);
-        cut_frame(16,173,208,49,CYAN,2);
-        center(182,v->advertising?v->name:"正在开启蓝牙",&p_font_24,CYAN);
-        center(229,race?"横握手柄，三键朝下":"双人时，另一台选 P2",&p_font_20,MUTED);
+        if(m->sensor==P_SENSOR_MISSING){
+            controller_mark(99,96,CYAN,PINK);center(160,motion_only,&p_font_20,INK);footer("下键返回");return;
+        }
+        if(m->sensor==P_SENSOR_STARTING){center(142,"正在检测体感",&p_font_24,INK);footer("下键返回");return;}
+        if(v->failed){center(134,"正在重试蓝牙",&p_font_24,PINK);footer("下键返回");return;}
+        text(8,84,224,"进入 AI PASSPORT 官网",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        text(8,112,224,"体感游戏专区",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        text(8,140,224,"点击「连接手柄」并选择",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        cut_frame(16,176,208,52,CYAN,2);
+        center(186,v->advertising?v->name:"正在开启蓝牙",&p_font_24,CYAN);
+        center(242,"需电脑 Chrome / Edge",&p_font_16,MUTED);
         footer("下键返回");return;
     }
+    static const char *const modes[]={"挥拍模式","驾驶模式","驾驶模式","体感模式"};
     char player[16];snprintf(player,sizeof player,"P%u 已连接",v->slot);
     center(89,v->has_screen?v->screen.line[0]:player,&p_font_20,INK);
-    const char *value=v->has_screen?v->screen.line[1]:"已配对";
+    const char *value=v->has_screen?v->screen.line[1]:modes[v->mode<4?v->mode:3];
     cut_frame(14,126,212,83,CYAN,2);
     bool score=score_value(value);
     center(score?141:153,value,score?&p_font_64:&p_font_20,CYAN);
-    center(224,race?(v->has_screen?v->screen.line[2]:"左右转向，前压加速"):m->pad_calibrated?(v->has_screen?v->screen.line[2]:"等待球场"):"请平放手柄",&p_font_20,INK);
-    footer(race?"网页断开后下键返回":"双击下键返回");
+    const char *hint=v->mode==PAD_COURT && !m->pad_calibrated?"请平放手柄":v->has_screen?v->screen.line[2]:
+        v->mode==PAD_COURT?"挥动手柄击球":v->mode==PAD_MOTION?"动作由网页识别":"横握，左右倾斜转向";
+    center(224,hint,&p_font_20,INK);
+    footer("长按下键 3 秒退出");
+    if(m->pad_exit_hint)exit_overlay(m,now,240,320);
 }
 
 static void more(const p_model_t *m) {
@@ -637,8 +848,8 @@ static void room(const p_model_t *m) {
 }
 static void peer(const p_model_t *m) {
     char title[48];snprintf(title,sizeof title,"设备 %04X",m->room.game_peer_suffix);
-    compact_title(title,m->focus==1);art(88,88,&p_art_radio_64);center(174,m->room.talking?"松开上键结束":"长按上键对讲",&p_font_20,INK);
-    row(0,m->focus,236,40,"拔枪对决");nav_hint();
+    compact_title(title,m->focus==2);art(88,74,&p_art_radio_64);center(146,m->room.talking?"松开上键结束":"长按上键对讲",&p_font_20,INK);
+    row(0,m->focus,190,40,"拔枪对决");row(1,m->focus,238,40,"摇摇PK");nav_hint();
 }
 static void actor_frame(p_duel_result_t result,uint64_t now) {
     unsigned age=(unsigned)(now-pose_start);
@@ -653,16 +864,75 @@ static void format_time(char *s,size_t n,uint32_t ms) {
     if(ms==P_DUEL_MISSED||ms==P_DUEL_PENDING)snprintf(s,n,"未出手");
     else snprintf(s,n,"%lu ms",(unsigned long)ms);
 }
+/* Shake PK live screen: the count and time bar update in place, never by a
+ * tree rebuild, so every counted jolt shows up within one frame. */
+static lv_obj_t *pk_count,*pk_fill;
+static bool pk_live;
+static uint32_t pk_shown;
+static int pk_width;
+#define PK_BAR 182
+static void pk_tick(const p_model_t *m,uint64_t now) {
+    if(!pk_live)return;
+    if(pk_shown!=m->room.tally){
+        char s[8];snprintf(s,sizeof s,"%lu",(unsigned long)m->room.tally);lv_label_set_text(pk_count,s);pk_shown=m->room.tally;
+    }
+    uint32_t in=(uint32_t)now-m->room.shake_from;
+    int w=(int32_t)in<0?PK_BAR:in>=P_DUEL_SHAKE_MS?0:(int)((uint64_t)(P_DUEL_SHAKE_MS-in)*PK_BAR/P_DUEL_SHAKE_MS);
+    if(w!=pk_width){lv_obj_set_width(pk_fill,w);if(!w)lv_obj_add_flag(pk_fill,LV_OBJ_FLAG_HIDDEN);pk_width=w;}
+}
+static void pk_score(int x,const char *who,uint32_t score,uint32_t color) {
+    char s[12];snprintf(s,sizeof s,"%lu",(unsigned long)(score>P_DUEL_SHAKE_CAP?0:score));
+    text(x,128,100,who,&p_font_20,color==CYAN?INK:MUTED,LV_TEXT_ALIGN_CENTER);
+    text(x,152,100,s,&p_font_64,color,LV_TEXT_ALIGN_CENTER);
+}
+static void pk(const p_model_t *m,uint64_t now) {
+    const p_room_view_t *v=&m->room;
+    if(v->phase==DUEL_RESULT){
+        center(84,v->result==DUEL_WIN?"赢了！":v->result==DUEL_LOSE?"惜败":"平局！",&p_font_24,CYAN);
+        pk_score(20,"你",v->player_ms,CYAN);pk_score(120,"对手",v->peer_ms,MUTED);
+        center(240,"返回房间可再来一局",&p_font_20,MUTED);
+    }else if(v->phase==DUEL_COUNTDOWN){
+        unsigned stage=v->stage;
+        if(stage>0&&stage<4){
+            char digit[2]={(char)('0'+stage),0};
+            center(108,digit,&p_font_64,CYAN);
+            center(220,"听到哨声就开摇",&p_font_20,INK);
+        }else if(stage==0){
+            center(120,"准备好",&p_font_24,CYAN);center(170,"握紧通行证",&p_font_20,INK);
+        }else {
+            bool open=v->player_ms==P_DUEL_PENDING;
+            char s[8];snprintf(s,sizeof s,"%lu",(unsigned long)(open?v->tally:v->player_ms));
+            pk_count=text(20,88,200,s,&p_font_64,CYAN,LV_TEXT_ALIGN_CENTER);
+            center(160,"摇动次数",&p_font_16,MUTED);
+            cut_frame(26,190,188,12,CYAN,1);
+            pk_fill=box(29,193,PK_BAR,6,LIME,0);
+            center(220,open?"用力摇！":"时间到，等对手",&p_font_24,open?CYAN:INK);
+            pk_live=open;pk_shown=v->tally;pk_width=-1;
+            if(open)pk_tick(m,now);else lv_obj_add_flag(pk_fill,LV_OBJ_FLAG_HIDDEN);
+        }
+    }else {
+        art(29,72,&p_duel_badge[0]);
+        text(85,86,133,"PK 规则",&p_font_24,CYAN,LV_TEXT_ALIGN_CENTER);
+        center(136,"双方都按「开始」",&p_font_20,INK);
+        center(164,"哨声响起后用力摇",&p_font_20,INK);
+        center(190,"5 秒内摇得多者胜",&p_font_20,INK);
+        center(217,"长哨响起即停",&p_font_20,INK);
+        if(v->player_ready)center(265,"已就绪，等待对手",&p_font_20,CYAN);
+        else row(0,m->focus,255,39,m->sensor==P_SENSOR_READY?"开始":"正在连接传感器");
+    }
+}
 static void duel(const p_model_t *m,uint64_t now) {
     const p_room_view_t *v=&m->room;
+    const char *title=v->game==P_GAME_SHAKE?"摇摇PK":"拔枪对决";
     if(v->phase==DUEL_RULES && m->sensor==P_SENSOR_MISSING){
-        compact_title("拔枪对决",true);
+        compact_title(title,true);
         art(64,85,&p_duel_actor[0]);
         motion_only_hint(230,INK);
         return;
     }
-    compact_title("拔枪对决",m->focus+1u==p_menu_count(m));
-    if(v->phase==DUEL_RESULT){
+    compact_title(title,m->focus+1u==p_menu_count(m));
+    if(v->game==P_GAME_SHAKE && v->phase!=DUEL_EXPIRED)pk(m,now);
+    else if(v->phase==DUEL_RESULT){
         duel_sprite=lv_image_create(root);duel_pose=UINT32_MAX;actor_frame(v->result,now);
         center(188,v->result==DUEL_WIN?"赢了！":v->result==DUEL_LOSE?"甘拜下风":"平局！",&p_font_24,CYAN);
         char self[26],peer_time[26],line[64];
@@ -701,40 +971,58 @@ void p_ui_init(void) {
     lv_obj_remove_flag(root,LV_OBJ_FLAG_SCROLLABLE);last_revision=UINT32_MAX;last_page=-1;
 }
 
-void p_ui_render(const p_model_t *m,int battery,uint64_t now,bool force) {
+void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool force) {
+    if(charging!=last_charging){last_charging=charging;force=true;}
     p_theme_t theme=(unsigned)m->theme<P_THEME_COUNT?m->theme:P_THEME_CYBER;
     if(theme!=ui_theme){ui_theme=theme;force=true;lv_obj_set_style_bg_color(root,lv_color_hex(BG),0);}
     bool card_page=m->page==P_CARD||m->page==P_ALBUM||m->page==P_CARD_CONNECT;
     if(card_page)p_card_snapshot(&card_info);
     /* Live scenes update small existing objects; no per-frame tree rebuild. */
     if(!force && last_page==(int)m->page) {
-        if(m->page==P_FORTUNE && !last_revealed && !m->fortune.revealed &&
+        if(m->page==P_FORTUNE && !last_fortune_stage && !fortune_stage(m) &&
            drawn_sensor==m->sensor && battery==last_battery && m->focus==drawn_focus) {
             if(m->sensor!=P_SENSOR_MISSING && shown_jar_ms!=m->fortune.progress_ms)shake_frame(m->fortune.progress_ms,m->fortune.tutorial);
             last_revision=m->revision;return;
         }
-        if(m->page==P_DUEL && m->room.phase==DUEL_RESULT && drawn_duel_phase==DUEL_RESULT &&
+        if(m->page==P_FORTUNE && last_fortune_stage==1 && fortune_stage(m)==1 && battery==last_battery) {
+            drawn_frame(m,now);last_revision=m->revision;return;
+        }
+        if(m->page==P_DUEL && m->room.game==P_GAME_DRAW && m->room.phase==DUEL_RESULT && drawn_duel_phase==DUEL_RESULT &&
            drawn_result==m->room.result && m->revision==last_revision && battery==last_battery) {
             actor_frame(m->room.result,now);return;
         }
+        /* Only the count and time bar move while the PK window is open. */
+        if(m->page==P_DUEL && pk_live && m->room.game==P_GAME_SHAKE && m->room.phase==DUEL_COUNTDOWN &&
+           m->room.stage==4 && m->room.player_ms==P_DUEL_PENDING && m->focus==drawn_focus && battery==last_battery) {
+            pk_tick(m,now);last_revision=m->revision;return;
+        }
         if(m->page==P_BOOT) {boot_update(m,now);return;}
+        /* Live pad values and the exit bar never rebuild the tree. */
+        if(m->page==P_PAD_PLAY && m->revision==last_revision && (widget_on || (exit_fill && battery==last_battery))) {
+            if(widget_on)widget_tick(m);
+            exit_tick(m,now);return;
+        }
     }
-    uint64_t second=m->timer_state==P_TIMER_RUNNING?now/1000:0;
+    /* Only pages that print the countdown repaint each second. */
+    uint64_t second=m->timer_state==P_TIMER_RUNNING&&(m->page==P_TIMER||m->page==P_HOME)?now/1000:0;
     uint64_t motion=0;
     if(!force&&last_page==(int)m->page&&m->revision==last_revision&&second==last_second&&motion==last_motion&&battery==last_battery&&
        (!card_page||(last_card_revision==card_info.revision&&last_card_ble==card_info.ble_ready)))return;
     last_revision=m->revision;last_second=second;last_motion=motion;last_battery=battery;
     if(m->page==P_DUEL && (last_page!=P_DUEL || drawn_duel_phase!=DUEL_RESULT))pose_start=now;
-    last_page=(int)m->page;last_revealed=m->fortune.revealed;
+    last_page=(int)m->page;last_fortune_stage=fortune_stage(m);
     drawn_sensor=m->sensor;drawn_focus=m->focus;drawn_duel_phase=m->room.phase;drawn_result=m->room.result;
     lv_obj_clean(root);stroke_used=0;action_count=0;
+    exit_fill=NULL;widget_on=false;widget_guard=NULL;widget_cell[0]=NULL;pk_live=false;
+    memset(widget_fill,0,sizeof widget_fill);memset(widget_number,0,sizeof widget_number);
+    if(!(m->page==P_PAD_PLAY && m->pad.slot && m->pad.layout.count))set_rotation(0);
     lv_image_cache_drop(&avatar_dsc);lv_image_cache_drop(&photo_dsc);
     if(avatar_lease){p_card_photo_release(avatar_lease);avatar_lease=0;}
     if(photo_lease){p_card_photo_release(photo_lease);photo_lease=0;}
     if(card_page){last_card_revision=card_info.revision;last_card_ble=card_info.ble_ready;}
     switch(m->page){
     case P_HOME:home(m,battery,now);break;
-    case P_FORTUNE:fortune(m);break;
+    case P_FORTUNE:fortune(m,now);break;
     case P_CARD:card(m);break;
     case P_CARD_CONNECT:card_connect(m);break;
     case P_ALBUM:album(m);break;
@@ -743,8 +1031,7 @@ void p_ui_render(const p_model_t *m,int battery,uint64_t now,bool force) {
     case P_TIMER:timer(m,now);break;
     case P_TIMER_RESET:reset(m);break;
     case P_ALARM:alarm(m);break;
-    case P_CONTROLLER:controller_menu(m);break;
-    case P_PAD_PLAY:controller_play(m);break;
+    case P_CONTROLLER:case P_PAD_PLAY:controller_play(m,now);break;
     case P_BOOT:boot(m,now);break;
     case P_MORE:more(m);break;
     case P_UPDATE:case P_INSTALLER:installer(m);break;
@@ -781,6 +1068,7 @@ bool p_ui_content_glyphs(void) {
 
 bool p_ui_audit(void) {
     lv_obj_update_layout(root);
+    int32_t width=lv_obj_get_width(root),height=lv_obj_get_height(root);
     for(unsigned i=0;i<action_count;i++){
         lv_area_t a;lv_obj_get_coords(actions[i].label,&a);
         if(a.y1<actions[i].top||a.y2>=actions[i].top+actions[i].height){
@@ -789,7 +1077,7 @@ bool p_ui_audit(void) {
     }
     for(uint32_t i=0;i<lv_obj_get_child_count(root);i++){
         lv_obj_t *o=lv_obj_get_child(root,(int)i);lv_area_t a;lv_obj_get_coords(o,&a);
-        if(a.x1<0||a.y1<0||a.x2>=240||a.y2>=320){
+        if(a.x1<0||a.y1<0||a.x2>=width||a.y2>=height){
             fprintf(stderr,"Object outside viewport: %ld,%ld..%ld,%ld\n",(long)a.x1,(long)a.y1,(long)a.x2,(long)a.y2);return false;
         }
         if(lv_obj_check_type(o,&lv_label_class)){

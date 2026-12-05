@@ -154,12 +154,15 @@ static bool send_packet(const hr_core_t *c,const hr_packet_t *p) {
  if(p->kind==HR_VOICE){voice_at=ms();voice_seen=true;}
  return true;
 }
-void p_radio_poll(hr_core_t *c,p_duel_t *duel,uint32_t main_now) {
+uint32_t p_radio_poll(hr_core_t *c,p_duel_t *duel,uint32_t main_now) {
  (void)main_now;uint32_t now=ms();tick_models(c,duel,now);
- if(!ready)return;
+ if(!ready)return now;
  radio_rx_t item;
  for(unsigned i=0;i<RX_COUNT&&xQueueReceive(rx_queue,&item,0)==pdTRUE;i++) {
-  now=ms();if((uint32_t)(now-item.at)>180){atomic_fetch_add(&drops,1);continue;}
+  /* Voice must be fresh. Presence and control keep their arrival time, so a
+   * main loop delayed by a full repaint must not discard them and age peers out. */
+  now=ms();
+  if((uint32_t)(now-item.at)>(item.frame.p.kind==HR_VOICE?180u:1000u)){atomic_fetch_add(&drops,1);continue;}
   if(!hr_identity_route(c,&item.frame,item.mac,item.at))continue;
   hr_packet_t *p=&item.frame.p;
   bool rps_valid=hr_rps_valid(c,p,item.mac,item.at);
@@ -174,18 +177,18 @@ void p_radio_poll(hr_core_t *c,p_duel_t *duel,uint32_t main_now) {
  now=ms();tick_models(c,duel,now);
  if(atomic_load(&sending)) {
   if((uint32_t)(now-send_at)>1000){c->hardware_ok=false;p_audio_set_gates(0,0);tx_generation=rx_generation=0;}
-  return;
+  return now;
  }
- if(!c->hardware_ok)return;
+ if(!c->hardware_ok)return now;
  hr_packet_t p;
  /* Preserve v0.7.7 fairness: core services the older HELLO/control deadline.
     Never prioritize discovery repeatedly over REQUEST/GRANT renewals. */
- if(hr_control(c,&p,now)){(void)send_packet(c,&p);return;}
+ if(hr_control(c,&p,now)){(void)send_packet(c,&p);return now;}
  unsigned target=peer_slot(c,duel->peer_mac);
  if(target&&hr_room_member(c,(uint8_t)target,now)) {
   uint8_t payload[HR_AUDIO]={0};
   if(p_duel_emit(duel,now,payload,sizeof(payload))&&hr_rps_packet(c,&p,(uint8_t)target,payload,now)) {
-   (void)send_packet(c,&p);return;
+   (void)send_packet(c,&p);return now;
   }
  }
  if(!c->game_busy) {
@@ -196,6 +199,7 @@ void p_radio_poll(hr_core_t *c,p_duel_t *duel,uint32_t main_now) {
    else atomic_fetch_add(&drops,1);
   }
  }
+ return now;
 }
 unsigned p_radio_drops(void){return atomic_load(&drops);}
 bool p_radio_busy(void){return ready&&voice_seen&&(uint32_t)(ms()-voice_at)<350;}

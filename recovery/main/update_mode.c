@@ -68,7 +68,7 @@ static void install(void){
     if(err!=ESP_OK){wifi_install_cancel_leave();show(err==ESP_ERR_NOT_SUPPORTED?U_LAYOUT:U_ERROR);return;}
     show(U_DONE);
     vTaskDelay(pdMS_TO_TICKS(1000));
-    if(passport_write_request(PASSPORT_UPDATE_RETURN,active_theme) || passport_clear_request())esp_restart();
+    if(passport_write_request(PASSPORT_UPDATE_RETURN,active_theme) || passport_clear_request()){ui_min_handoff();esp_restart();}
     wifi_install_cancel_leave();show(U_ERROR);
 }
 static void run(void *arg){

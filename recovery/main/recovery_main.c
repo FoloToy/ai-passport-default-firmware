@@ -3,6 +3,7 @@
 #include "update_mode.h"
 #include "install_layout.h"
 #include "installer_handoff_io.h"
+#include "bsp_display.h"
 
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -114,6 +115,7 @@ static void return_to_game(void *arg)
     // Let the phone receive the GATT write response before disconnecting.
     vTaskDelay(pdMS_TO_TICKS(250));
     if (s_menu_entry && !passport_write_request(s_self_update?PASSPORT_UPDATE_RETURN:PASSPORT_INSTALL_RETURN,s_theme) && !passport_clear_request()){wifi_install_cancel_leave();vTaskDelete(NULL);return;}
+    if (s_menu_entry) ui_min_handoff();
     esp_restart();
 }
 
@@ -483,6 +485,8 @@ void app_main(void)
                       request.version[0] && memchr(request.version,0,sizeof request.version);
         if(!s_self_update)(void)passport_clear_request();
     }
+    /* Entered from the game menu: keep its "opening" frame lit instead of a black reset. */
+    if(s_menu_entry)(void)bsp_display_adopt();
     load_device_name();
     esp_err_t err = wifi_install_repair_table();
     if (err != ESP_OK) {

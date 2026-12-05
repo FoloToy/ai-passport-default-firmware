@@ -21,8 +21,9 @@ typedef struct {
     p_duel_phase_t phase;
     p_duel_result_t result;
     bool player_ready,peer_ready;
-    uint8_t stage;
+    uint8_t stage,game; /* game: p_duel_game_t actually being played */
     uint32_t player_ms,peer_ms;
+    uint32_t tally,shake_from; /* PK: live jolt count and window start (ms clock) */
 } p_room_view_t;
 typedef enum { P_ROOM_NONE, P_ROOM_TALK_START, P_ROOM_TALK_STOP,
  P_ROOM_CHALLENGE, P_ROOM_READY, P_ROOM_CANCEL } p_room_action_t;

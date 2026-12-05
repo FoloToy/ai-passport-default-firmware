@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体感手柄自检 · AI Passport</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b1220;--card:#131c2e;--line:#24324d;--ink:#e8eefc;--muted:#8fa0c2;--cyan:#38e1ff;--pink:#ff4fb0}
+  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"PingFang SC",sans-serif;background:var(--bg);color:var(--ink)}
+  main{max-width:960px;margin:0 auto;padding:24px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
+  header,section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+  header{grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  h1{font-size:20px;margin:0 auto 0 0}h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:500}
+  ol{margin:0;padding-left:20px;color:var(--muted)}
+  button{font:inherit;border:0;border-radius:10px;padding:10px 18px;background:var(--cyan);color:#04121a;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.4;cursor:default}
+  #state{color:var(--muted)}#state.ready{color:var(--cyan)}#state.warn{color:var(--pink)}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td{padding:4px 0}td:last-child{text-align:right;font-family:ui-monospace,monospace}
+  .keys{display:flex;gap:8px}.key{flex:1;text-align:center;padding:10px 0;border:1px solid var(--line);border-radius:10px}.key.on{background:var(--pink);color:#fff;border-color:var(--pink)}
+  #field{position:relative;height:220px;border-radius:12px;background:radial-gradient(circle at center,#1b2944 0,#0f1729 70%);overflow:hidden}
+  #field::before,#field::after{content:"";position:absolute;background:var(--line)}#field::before{left:50%;top:0;bottom:0;width:1px}#field::after{top:50%;left:0;right:0;height:1px}
+  #ball{position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:var(--cyan);box-shadow:0 0 18px var(--cyan);left:50%;top:50%}
+  #log{height:120px;overflow:auto;font:12px/1.6 ui-monospace,monospace;color:var(--muted);margin:0}
+  @media(max-width:720px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>体感手柄自检</h1>
+    <span id="state">未连接</span>
+    <button id="connect">连接手柄</button>
+    <button id="zero" class="ghost" disabled>以当前姿势为零点</button>
+  </header>
+  <section>
+    <h2>怎么连</h2>
+    <ol>
+      <li>手柄开机，在首页进入「体感手柄」。</li>
+      <li>用电脑 Chrome / Edge 打开本页，点「连接手柄」。</li>
+      <li>在蓝牙列表里选与手柄屏幕同名的 Passport-XXXX。</li>
+      <li>长按手柄下键 3 秒退出手柄页。</li>
+    </ol>
+  </section>
+  <section>
+    <h2>按键（按住即亮）</h2>
+    <div class="keys"><div class="key" data-key="0">上键</div><div class="key" data-key="1">中键</div><div class="key" data-key="2">下键</div></div>
+    <h2 style="margin-top:14px">相对零点倾角</h2>
+    <table><tr><td>roll（左右）</td><td id="roll">--</td></tr><tr><td>pitch（前后）</td><td id="pitch">--</td></tr></table>
+  </section>
+  <section>
+    <h2>屏幕坐标系原始数据（g / °/s）</h2>
+    <table>
+      <tr><td>accel x（右边缘方向）</td><td id="ax">--</td></tr><tr><td>accel y（上边缘方向）</td><td id="ay">--</td></tr><tr><td>accel z（出屏方向）</td><td id="az">--</td></tr>
+      <tr><td>gyro x</td><td id="gx">--</td></tr><tr><td>gyro y</td><td id="gy">--</td></tr><tr><td>gyro z</td><td id="gz">--</td></tr>
+      <tr><td>帧率 / 有效</td><td id="rate">--</td></tr>
+    </table>
+  </section>
+  <section>
+    <h2>倾斜小球（平放时右边缘向下，球往右）</h2>
+    <div id="field"><div id="ball"></div></div>
+    <h2 style="margin-top:14px">事件</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script src="passport-pad.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const pad = new PassportPad({ slot: 1, mode: PassportPad.MODE.MOTION });
+  const W = PassportPad.W;
+  let zero = null, collecting = null, last = null, frames = [], tilt = { roll: 0, pitch: 0 };
+  const log = text => { $("log").textContent = new Date().toLocaleTimeString() + "  " + text + "\n" + $("log").textContent; };
+  pad.display(["TILT DEMO", "TILT TO MOVE", "HOLD DOWN 3S: EXIT"]);
+  pad.widgets([
+    { type: W.BAR, src: 0, range: 90, label: "ROLL" },
+    { type: W.BAR, src: 1, range: 90, label: "PITCH" },
+    { type: W.KEYS, label: "BOT|MID|TOP" },
+  ], 0);
+  pad.addEventListener("state", ({ detail }) => {
+    $("state").textContent = detail.message || detail.state;
+    $("state").className = detail.state === "ready" ? "ready" : detail.state === "idle" || detail.state === "error" ? "warn" : "";
+    $("connect").textContent = pad.ready ? "断开" : "连接手柄";
+    $("zero").disabled = !pad.ready;
+    log(detail.state + (detail.message ? " · " + detail.message : ""));
+  });
+  pad.addEventListener("keydown", ({ detail }) => { document.querySelector(`.key[data-key="${detail.key}"]`).classList.add("on"); log("keydown " + ["上", "中", "下"][detail.key]); });
+  pad.addEventListener("keyup", ({ detail }) => { document.querySelector(`.key[data-key="${detail.key}"]`).classList.remove("on"); log("keyup " + ["上", "中", "下"][detail.key]); });
+  pad.addEventListener("motion", ({ detail: m }) => {
+    frames.push(m.t); while (frames.length && m.t - frames[0] > 1000) frames.shift();
+    $("rate").textContent = frames.length + " Hz / " + (m.valid ? "是" : "否");
+    if (!m.valid) return;
+    last = m;
+    for (const k of ["x", "y", "z"]) { $("a" + k).textContent = m.accel[k].toFixed(3); $("g" + k).textContent = m.gyro[k]; }
+    if (collecting) collecting.push(m.accel);
+    tilt = zero ? PassportPad.tiltFrom(zero, m.accel) : PassportPad.tilt(m.accel);
+    $("roll").textContent = tilt.roll.toFixed(1) + "°";
+    $("pitch").textContent = tilt.pitch.toFixed(1) + "°";
+    const clamp = v => Math.max(-1, Math.min(1, v / 45));
+    $("ball").style.left = 50 + 45 * clamp(tilt.roll) + "%";
+    $("ball").style.top = 50 - 45 * clamp(tilt.pitch) + "%";
+  });
+  setInterval(() => { if (pad.ready) pad.values([tilt.roll, tilt.pitch]); }, 100);
+  $("connect").onclick = () => pad.ready ? pad.disconnect() : pad.connect();
+  $("zero").onclick = () => {
+    collecting = []; $("zero").disabled = true; log("保持不动 1 秒…");
+    setTimeout(() => {
+      const n = collecting.length || 1, sum = collecting.reduce((s, a) => ({ x: s.x + a.x, y: s.y + a.y, z: s.z + a.z }), { x: 0, y: 0, z: 0 });
+      zero = collecting.length ? { x: sum.x / n, y: sum.y / n, z: sum.z / n } : last?.accel || null;
+      collecting = null; $("zero").disabled = !pad.ready; log("零点已记录");
+    }, 1000);
+  };
+  if (!PassportPad.supported) $("state").textContent = "请用电脑 Chrome / Edge 打开（HTTPS 或 localhost）";
+</script>
+</body>
+</html>

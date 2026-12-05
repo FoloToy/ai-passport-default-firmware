@@ -65,8 +65,16 @@ esp_err_t bsp_battery_init(void) {
     ESP_LOGI(TAG, "检测到 CW2017 VERSION=0x%02X", ver);
 
     // 确保处于正常工作模式(非睡眠/复位态)。用芯片自带 Li-Poly profile,不写自定义 profile。
-    cw_write(CW_REG_CONFIG, 0x00);
-    vTaskDelay(pdMS_TO_TICKS(100));   // 等首次 SOC 计算完成
+    // 深睡唤醒后芯片仍处于 0xF0 睡眠态:与 bsp_battery_wake 相同,先 0x30 复位再 0x00 激活。
+    // 已在工作态时不复位,避免打断芯片的 SOC 估算。
+    uint8_t config = 0xff;
+    if (cw_read(CW_REG_CONFIG, &config, 1) != 0 || config != 0x00) {
+        cw_write(CW_REG_CONFIG, 0x30);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        cw_write(CW_REG_CONFIG, 0x00);
+        ESP_LOGI(TAG, "CW2017 CONFIG=0x%02X,已唤醒", config);
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));   // 等首次 SOC 计算完成;未就绪时上层每秒重读
 
     return ESP_OK;
 }

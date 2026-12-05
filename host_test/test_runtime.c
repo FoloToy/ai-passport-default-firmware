@@ -32,7 +32,7 @@ bool p_audio_pause(void){return !fail_audio_pause;}
 void p_audio_resume(void){}
 void p_audio_set_room(bool enabled,uint8_t volume){(void)enabled;(void)volume;}
 void p_audio_set_gates(uint32_t tx,uint32_t rx){(void)tx;(void)rx;}
-bool p_pad_ble_start(unsigned profile){assert(!radio_on&&!card_on&&profile<p_pad_profile_count);return pad_on=true;}
+bool p_pad_ble_start(void){assert(!radio_on&&!card_on);return pad_on=true;}
 bool p_pad_ble_stop(void){if(fail_pad_stop)return false;pad_on=false;return true;}
 void p_pad_ble_poll(uint32_t now,bool sensor,bool calibrated,p_pad_view_t *view){
  (void)now;(void)calibrated;(void)sensor;assert(pad_on);*view=pad_view;
@@ -41,7 +41,7 @@ static p_pad_packet_t last_drive;static unsigned drive_count;
 void p_pad_ble_input(const p_pad_packet_t *packet,uint32_t gen){
  assert(pad_view.generation==gen && pad_on);
  if(packet->bytes[0]==PAD_BUTTON)pad_keys++;
- else{assert(packet->bytes[0]==PAD_DRIVE_AXES || packet->bytes[0]==PAD_DRIVE);last_drive=*packet;drive_count++;}
+ else{assert(packet->bytes[0]==PAD_DRIVE_AXES || packet->bytes[0]==PAD_DRIVE || packet->bytes[0]==PAD_MOTION_FRAME);last_drive=*packet;drive_count++;}
 }
 static void reset(void){pad_on=fail_pad_stop=false;pad_keys=0;pad_view=(p_pad_view_t){.advertising=true};memset(&info,0,sizeof info);card_on=radio_on=fail_init=fail_start=fail_stop=fail_radio=fail_audio_pause=activity=false;card_inits=card_starts=card_stops=room_updates=acks=0;acknowledged=0;p_init(&m,0,0,384,100);p_runtime_init(&r,&m,100);}
 static void input(p_key_t k,p_event_t e,uint64_t now){p_runtime_input(&r,k,e,now,0);}
@@ -63,6 +63,13 @@ static void controller_radio_ownership(void){
  m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;p_runtime_update(&r,1500);assert(pad_on);
  assert(p_runtime_stop(&r)&&!pad_on&&!m.pad.slot);
  p_runtime_resume(&r);p_runtime_update(&r,1600);assert(pad_on);
+}
+/* A linked zone page without a claim gets every key as a button for choosing a game. */
+static void linked_zone_gets_keys(void){
+ reset();m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;p_runtime_update(&r,100);assert(pad_on);
+ pad_view.linked=true;pad_view.generation=1;p_runtime_update(&r,101);assert(m.pad.linked&&!p_runtime_busy(&r));
+ input(P_MIDDLE,P_PRESS,102);input(P_MIDDLE,P_RELEASE,103);assert(pad_keys==1);
+ input(P_BOTTOM,P_PRESS,104);input(P_BOTTOM,P_RELEASE,105);assert(pad_keys==2&&m.page==P_PAD_PLAY&&pad_on);
 }
 static void old_photo_never_ack_new_photo_real_ticket(void){
  reset();info.has_photo=true;info.photo_generation=7;m.page=P_CARD;p_runtime_update(&r,100);assert(card_on&&m.page==P_CARD&&card_inits==1);
@@ -140,7 +147,7 @@ static void connected_dialog_is_once_per_visit_and_consumes_held_keys(void){
  p_runtime_rendered(&r,42,501);p_runtime_presented(&r,501,137);assert(acks==1);
 }
 static void race_inputs(void){
- reset();m.page=P_PAD_PLAY;m.pad_profile=1;m.sensor=P_SENSOR_READY;
+ reset();m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;
  pad_view.slot=1;pad_view.mode=PAD_RACE_AXES;pad_view.generation=4;
  r.drive=(p_pad_drive_t){.valid=true,.axes_valid=true,.roll=-10,.pitch=25,.sampled_at=100};
  p_runtime_update(&r,100);assert(last_drive.length==7 && last_drive.bytes[6] && !last_drive.bytes[5]);
@@ -154,6 +161,21 @@ static void race_inputs(void){
  input(P_BOTTOM,P_PRESS,170);input(P_BOTTOM,P_RELEASE,171);assert(m.page==P_PAD_PLAY && !pad_keys);
  m.sensor=P_SENSOR_MISSING;p_runtime_update(&r,400);assert(pad_on && last_drive.bytes[6]==0);
  pad_view.slot=0;p_runtime_update(&r,421);input(P_BOTTOM,P_PRESS,450);input(P_BOTTOM,P_RELEASE,451);
- assert(m.page==P_CONTROLLER && !pad_on);
+ assert(m.page==P_HOME && !pad_on);
 }
-int main(void){race_inputs();connected_dialog_is_once_per_visit_and_consumes_held_keys();shake_page_never_captures_voice();controller_radio_ownership();old_photo_never_ack_new_photo_real_ticket();leave_and_supersede_cannot_false_done();failures_mutual_exclusion_and_sleep_recovery();binding_loss_and_new_session_retry();transfer_wake_and_audio_stop_failure();asynchronous_sync_and_generic_error_are_distinct();final_sleep_guard_consumes_real_activity();puts("runtime: radio ownership, photo presentation and sleep passed");return 0;}
+/* Raw motion games get the six-axis sample plus held keys at 25 Hz, an immediate
+ * frame on any key edge, and an explicit invalid flag once the sample goes stale. */
+static int16_t le16(const uint8_t *p){return (int16_t)(p[0]|p[1]<<8);}
+static void motion_inputs(void){
+ reset();m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;
+ pad_view.slot=1;pad_view.mode=PAD_MOTION;pad_view.generation=9;
+ r.drive=(p_pad_drive_t){.raw_valid=true,.accel_mg={0,0,1000},.gyro_dps={-300,5,0},.sampled_at=100};
+ p_runtime_update(&r,100);
+ assert(last_drive.length==15&&last_drive.bytes[0]==PAD_MOTION_FRAME&&last_drive.bytes[14]==1);
+ assert(le16(last_drive.bytes+5)==1000&&le16(last_drive.bytes+7)==-300&&le16(last_drive.bytes+9)==5&&!last_drive.bytes[13]);
+ unsigned count=drive_count;p_runtime_update(&r,139);assert(drive_count==count);
+ input(P_MIDDLE,P_PRESS,141);assert(drive_count==count+1&&last_drive.bytes[13]==(1u<<P_MIDDLE));
+ input(P_MIDDLE,P_RELEASE,150);assert(!last_drive.bytes[13]&&!pad_keys);
+ p_runtime_update(&r,221);assert(!last_drive.bytes[14]&&!le16(last_drive.bytes+5));
+}
+int main(void){race_inputs();motion_inputs();connected_dialog_is_once_per_visit_and_consumes_held_keys();shake_page_never_captures_voice();controller_radio_ownership();linked_zone_gets_keys();old_photo_never_ack_new_photo_real_ticket();leave_and_supersede_cannot_false_done();failures_mutual_exclusion_and_sleep_recovery();binding_loss_and_new_session_retry();transfer_wake_and_audio_stop_failure();asynchronous_sync_and_generic_error_are_distinct();final_sleep_guard_consumes_real_activity();puts("runtime: radio ownership, photo presentation and sleep passed");return 0;}

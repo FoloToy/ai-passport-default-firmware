@@ -9,7 +9,7 @@ static esp_partition_t recovery = {PASSPORT_RECOVERY_ADDR, PASSPORT_RECOVERY_BYT
 static esp_app_desc_t descriptor = {.magic_word = ESP_APP_DESC_MAGIC_WORD};
 static bool present = true, intact = true, write_fails;
 static uint8_t sector[4096];
-static unsigned erases, resets;
+static unsigned erases, resets, handoffs;
 
 const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label)
 {
@@ -55,7 +55,9 @@ int esp_flash_erase_region(void *chip, uint32_t at, uint32_t n)
     return ESP_OK;
 }
 
-void esp_restart(void) { ++resets; }
+void bsp_display_handoff(void) { ++handoffs; }
+/* The display is handed off exactly once, immediately before each reset. */
+void esp_restart(void) { assert(handoffs == resets + 1); ++resets; }
 
 int main(void)
 {
@@ -73,9 +75,9 @@ int main(void)
     assert(!p_installer_enter(0));
     intact = true;
     assert(!p_installer_enter(3));
-    assert(erases == 0 && resets == 0);
+    assert(erases == 0 && resets == 0 && handoffs == 0);
     write_fails = true;
-    assert(!p_installer_enter(2) && resets == 0);
+    assert(!p_installer_enter(2) && resets == 0 && handoffs == 0);
     write_fails = false;
     for (unsigned theme = 0; theme < 3; ++theme) {
         passport_boot_request_t request;

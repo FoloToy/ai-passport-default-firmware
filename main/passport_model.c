@@ -19,6 +19,10 @@ static void page(p_model_t *m,p_page_t target) {
  if(m->page==P_HOME) m->home_focus=m->focus;
  if(target==P_INSTALLER || target==P_UPDATE)m->installer_failed=false;
  m->unsupported_home_at=0;
+ if(!((m->page==P_TIMER||m->page==P_ALARM)&&(target==P_TIMER||target==P_ALARM))){
+  m->face_seen=m->face_is_down=m->face_down=false;m->face_since=0;
+ }
+ m->face_armed=false;
  if(target==P_FORTUNE) {
   p_fortune_reset(&m->fortune,m->page==P_BOOT&&!m->tutorial_seen);
   m->sensor=P_SENSOR_STARTING;
@@ -28,7 +32,7 @@ static void page(p_model_t *m,p_page_t target) {
  }
  if(target==P_DUEL || target==P_CONTROLLER || target==P_PAD_PLAY)m->sensor=P_SENSOR_STARTING;
  if(target==P_PAD_PLAY || m->page==P_PAD_PLAY){
-  m->pad=(p_pad_view_t){0};m->pad_calibrated=false;m->pad_exit_on_release=false;m->pad_center_due=false;m->pad_center_at=0;m->pad_key_plus_one=0;
+  m->pad=(p_pad_view_t){0};m->pad_calibrated=false;m->pad_exit_hint=false;m->pad_hold_since=0;m->pad_key_plus_one=0;m->pad_axes_valid=false;
  }
  m->page=target;
  m->focus=target==P_HOME ? m->home_focus : 0;
@@ -86,44 +90,48 @@ static void boot_finish(p_model_t *m,uint64_t now) {
 unsigned p_menu_count(const p_model_t *m) {
  switch(m->page) {
  case P_HOME:return 6;
- case P_CONTROLLER:return m->sensor==P_SENSOR_MISSING?1:p_pad_profile_count+1;
- case P_PAD_PLAY:return 1;
+ case P_CONTROLLER:case P_PAD_PLAY:return 1;
  case P_MORE:return 7;
  case P_UPDATE:case P_INSTALLER:return m->installer_failed?2:1;
  case P_ROOM:return m->room.failed?1u:(unsigned)m->room.count+2u;
- case P_PEER:return 2;
+ case P_PEER:return 3;
  case P_DUEL:return m->room.phase==DUEL_RULES&&!m->room.player_ready&&m->sensor!=P_SENSOR_MISSING?2u:1u;
  case P_CARD:return 3;
  case P_ALBUM:return 1;
  case P_CARD_CONNECT:return m->card_connection_dialog?2:1;
  case P_SETTINGS:case P_THEMES:return 4;
  case P_TIMER:return 4;
- case P_TIMER_SETTINGS:return 4;
- case P_TIMER_FOCUS:case P_TIMER_BREAK:return 6;
+ case P_TIMER_SETTINGS:return 3;
+ case P_TIMER_FOCUS:case P_TIMER_BREAK:return 1;
  case P_ALARM:return 3;
- case P_FORTUNE:return m->fortune.revealed?2u:m->fortune.tutorial?0u:1u;
+ case P_FORTUNE:return m->fortune.revealed?2u:(m->fortune.tutorial||m->fortune.drawn)?0u:1u;
  case P_TIMER_RESET:return 2;
 
  default:return 1;
  }
 }
+static const p_page_t more_pages[]={P_VIDEO,P_GUIDE,P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_HOME};
+/* Leaving a "More" child lands on the row that opened it. */
+static void back_to_more(p_model_t *m) {
+ p_page_t from=m->page;unsigned row=0;
+ for(unsigned i=0;i<sizeof more_pages/sizeof *more_pages;i++)if(more_pages[i]==from)row=i;
+ page(m,P_MORE);m->focus=(uint8_t)row;
+}
 void p_back(p_model_t *m,uint64_t now) {
  m->last_input_ms=now;
  switch(m->page) {
- case P_PAD_PLAY:page(m,P_CONTROLLER);m->focus=m->pad_profile;break;
+ case P_PAD_PLAY:case P_CONTROLLER:page(m,P_HOME);m->focus=4;break;
  case P_DUEL:m->room_action=P_ROOM_CANCEL;page(m,P_ROOM);break;
  case P_PEER:page(m,P_ROOM);break;
  case P_ALBUM:page(m,P_CARD);m->focus=1;break;
  case P_CARD_CONNECT:page(m,P_CARD);break;
- case P_UPDATE:page(m,P_MORE);m->focus=5;break;
- case P_INSTALLER:page(m,P_MORE);m->focus=4;break;
- case P_THEMES:page(m,P_MORE);m->focus=3;break;
+ case P_VIDEO:case P_GUIDE:case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:back_to_more(m);break;
  case P_CARD:case P_WORDS:case P_WORD_CARD:case P_WORD_STATS:page(m,P_HOME);break;
  case P_TIMER_FOCUS:m->timer_draft_focus_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);break;
- case P_TIMER_BREAK:m->timer_draft_break_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);break;
- case P_TIMER_SETTINGS:case P_TIMER_RESET:page(m,P_TIMER);break;
- case P_VIDEO:case P_GUIDE:case P_SETTINGS:case P_ABOUT:page(m,P_MORE);break;
- case P_NOTICES:page(m,P_MORE);break;
+ case P_TIMER_BREAK:m->timer_draft_break_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);m->focus=1;break;
+ case P_TIMER_SETTINGS:page(m,P_TIMER);m->focus=2;break;
+ case P_TIMER_RESET:page(m,P_TIMER);m->focus=1;break;
+ case P_ABOUT:case P_NOTICES:page(m,P_MORE);break;
  default:page(m,P_HOME);break;
  }
 }
@@ -131,19 +139,32 @@ static void start_timer(p_model_t *m,uint64_t now) {
  if(m->timer_state!=P_TIMER_PAUSED || m->remaining_ms==0){m->timer_cycle_ms=p_phase_duration(m);m->remaining_ms=m->timer_cycle_ms;}
  m->timer_state=P_TIMER_RUNNING; m->deadline_ms=after(now,m->remaining_ms);
  m->last_checkpoint_ms=now; m->alarm_active=false; m->ring_pending=false;
+ m->face_armed=false;
  changed(m,true);
 }
+/* Duration pages: top lowers, middle raises. Below 5 minutes the step is one
+ * minute; from 5 up values snap to multiples of five. */
+static void timer_step(p_model_t *m,bool up) {
+ uint16_t *value=m->page==P_TIMER_FOCUS?&m->timer_draft_focus_minutes:&m->timer_draft_break_minutes;
+ unsigned maximum=m->page==P_TIMER_FOCUS?120u:60u,v=*value;
+ if(up)v=v<5u?v+1u:(v/5u+1u)*5u;
+ else v=v<=5u?v-1u:(v-1u)/5u*5u;
+ if(v<1u)v=1u;
+ if(v>maximum)v=maximum;
+ if(v!=*value){*value=(uint16_t)v;changed(m,false);}
+}
+static bool timer_value_page(const p_model_t *m){return m->page==P_TIMER_FOCUS||m->page==P_TIMER_BREAK;}
+/* A linked page owns the keys even before a game claims the pad, so the zone page can
+ * switch games; only a long bottom press or a disconnect leaves controller mode. */
+static bool pad_owned(const p_model_t *m){return m->page==P_PAD_PLAY && (m->pad.slot || m->pad.linked);}
 static void select_item(p_model_t *m,uint64_t now) {
  unsigned focus=m->focus;
  switch(m->page) {
  case P_HOME: {
-  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_ROOM,P_CONTROLLER,P_MORE};
+  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_ROOM,P_PAD_PLAY,P_MORE};
   page(m,destinations[focus]); break;
  }
- case P_CONTROLLER:
-  if(m->sensor==P_SENSOR_MISSING || focus==p_pad_profile_count)p_back(m,now);
-  else {m->pad_profile=focus;page(m,P_PAD_PLAY);}
-  break;
+ case P_CONTROLLER:p_back(m,now);break;
  case P_PAD_PLAY:p_back(m,now);break;
  case P_FORTUNE:
   if(m->fortune.revealed && focus==0){p_fortune_reset(&m->fortune,m->fortune.tutorial);changed(m,false);}
@@ -162,35 +183,33 @@ static void select_item(p_model_t *m,uint64_t now) {
    m->timer_draft_focus_minutes=m->focus_minutes;m->timer_draft_break_minutes=m->break_minutes;
    page(m,P_TIMER_SETTINGS);
   }else if(focus==1)page(m,P_TIMER_RESET);
-  else if(m->timer_state==P_TIMER_RUNNING){m->remaining_ms=p_remaining(m,now);m->timer_state=P_TIMER_PAUSED;changed(m,true);}
+  else if(m->timer_state==P_TIMER_RUNNING){m->remaining_ms=p_remaining(m,now);m->timer_state=P_TIMER_PAUSED;m->face_armed=false;changed(m,true);}
   else start_timer(m,now);
   break;
  case P_TIMER_SETTINGS:
   if(focus<2){
    m->timer_edit_original=focus==0?m->timer_draft_focus_minutes:m->timer_draft_break_minutes;
    page(m,focus==0?P_TIMER_FOCUS:P_TIMER_BREAK);
-  }else {
-   if(focus==2){
-    m->focus_minutes=m->timer_draft_focus_minutes;m->break_minutes=m->timer_draft_break_minutes;
-    if(m->timer_state==P_TIMER_IDLE){m->timer_cycle_ms=p_phase_duration(m);m->remaining_ms=m->timer_cycle_ms;}
-    changed(m,true);
-   }
-   page(m,P_TIMER);
-  }
+  }else p_back(m,now);
   break;
  case P_TIMER_FOCUS:case P_TIMER_BREAK: {
-  uint16_t *value=m->page==P_TIMER_FOCUS?&m->timer_draft_focus_minutes:&m->timer_draft_break_minutes;
-  unsigned maximum=m->page==P_TIMER_FOCUS?120u:60u;
-  if(focus<4){static const int delta[]={-5,-1,1,5};int next=(int)*value+delta[focus];*value=(uint16_t)(next<1?1:(unsigned)next>maximum?maximum:(unsigned)next);changed(m,false);}
-  else {if(focus==5)*value=m->timer_edit_original;page(m,P_TIMER_SETTINGS);}
+  /* One save: the value is in effect when the list reappears. An idle timer
+   * shows the new length at once; a started round keeps its own length. */
+  bool focus_page=m->page==P_TIMER_FOCUS;
+  if(focus_page)m->focus_minutes=m->timer_draft_focus_minutes;else m->break_minutes=m->timer_draft_break_minutes;
+  if(m->timer_state==P_TIMER_IDLE){m->timer_cycle_ms=p_phase_duration(m);m->remaining_ms=m->timer_cycle_ms;}
+  changed(m,true);
+  page(m,P_TIMER_SETTINGS);m->focus=focus_page?0:1;
   break;
  }
  case P_TIMER_RESET:
+  /* Reset rewinds to a full, idle round; a key or a face-down start runs it. */
   if(focus==1) {
-   m->timer_state=P_TIMER_IDLE; m->remaining_ms=p_phase_duration(m);
-   start_timer(m,now);
-  }
-  page(m,P_TIMER); break;
+   m->timer_state=P_TIMER_IDLE;m->timer_cycle_ms=p_phase_duration(m);m->remaining_ms=m->timer_cycle_ms;
+   m->alarm_active=m->ring_pending=false;changed(m,true);
+   page(m,P_TIMER);
+  } else p_back(m,now);
+  break;
  case P_ALARM:
   if(focus==2) p_back(m,now);
   else {
@@ -199,8 +218,7 @@ static void select_item(p_model_t *m,uint64_t now) {
   }
   break;
  case P_MORE: {
-  static const p_page_t destinations[]={P_VIDEO,P_GUIDE,P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_HOME};
-  page(m,destinations[focus]); break;
+  page(m,more_pages[focus]); break;
  }
  case P_UPDATE:case P_INSTALLER:
   if(focus==0 && m->installer_failed){m->installer_failed=false;changed(m,false);}
@@ -228,8 +246,8 @@ static void select_item(p_model_t *m,uint64_t now) {
   }
   break;
  case P_PEER:
-  if(focus==1)p_back(m,now);
-  else {m->room_action=P_ROOM_CHALLENGE;page(m,P_DUEL);}
+  if(focus==2)p_back(m,now);
+  else {m->duel_game=focus==1?P_GAME_SHAKE:P_GAME_DRAW;m->room_action=P_ROOM_CHALLENGE;page(m,P_DUEL);}
   break;
  case P_DUEL:
   if(m->room.phase==DUEL_RULES && m->sensor==P_SENSOR_MISSING){p_back(m,now);break;}
@@ -241,6 +259,19 @@ static void select_item(p_model_t *m,uint64_t now) {
  }
 }
 void p_tick(p_model_t *m,uint64_t now) {
+ if(m->timer_repeat_key){
+  unsigned key=m->timer_repeat_key-1u;
+  if(!timer_value_page(m)||!m->pressed[key])m->timer_repeat_key=0;
+  else if(now>=m->timer_repeat_at){
+   timer_step(m,key==P_DOWN);m->timer_repeat_at=after(now,P_TIMER_REPEAT_MS);m->last_input_ms=now;
+  }
+ }
+ if(m->page==P_FORTUNE && m->fortune.drawn && !m->fortune.revealed && elapsed(now,m->fortune_drawn_at,P_FORTUNE_DRAW_MS)) {
+  p_fortune_reveal(&m->fortune);m->focus=0;
+  if(m->fortune.tutorial && !m->tutorial_seen){m->tutorial_seen=true;m->dirty=true;}
+  for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
+  m->last_input_ms=now;m->display_dim=m->display_off=false;changed(m,false);
+ }
  if(m->page==P_FORTUNE && m->fortune.tutorial && !m->fortune.revealed && m->sensor==P_SENSOR_MISSING) {
   if(!m->unsupported_home_at)m->unsupported_home_at=after(now,3000);
   else if(now>=m->unsupported_home_at)page(m,P_HOME);
@@ -276,9 +307,12 @@ void p_tick(p_model_t *m,uint64_t now) {
    m->ring_pending=true; m->next_ring_ms=after(now,5000); changed(m,false);
   }
  }
- if(m->page==P_PAD_PLAY && m->pad.slot){
-  m->last_input_ms=now;
-  if(m->pad_center_at && now>=m->pad_center_at){m->pad_center_due=true;m->pad_center_at=0;}
+ if(pad_owned(m)){
+  if(m->pad.slot)m->last_input_ms=now;
+  if(m->pad_hold_since && m->pressed[P_BOTTOM] && !m->suppress_release[P_BOTTOM]){
+   if(!m->pad_exit_hint && elapsed(now,m->pad_hold_since,P_PAD_EXIT_HINT_MS)){m->pad_exit_hint=true;changed(m,false);}
+   if(elapsed(now,m->pad_hold_since,P_PAD_EXIT_MS)){m->suppress_release[P_BOTTOM]=true;p_back(m,now);}
+  }
  }
  bool off=elapsed(now,m->last_input_ms,300000);
  bool dim=elapsed(now,m->last_input_ms,120000);
@@ -308,9 +342,11 @@ void p_input(p_model_t *m,p_key_t key,p_event_t event,uint64_t now,uint32_t rand
    m->album_controls_visible=true;consume=true;changed(m,false);
   }
   m->suppress_release[key]=consume;
-  if(!consume && key==P_BOTTOM && m->page==P_PAD_PLAY && m->pad.slot && m->pad.mode==PAD_COURT){
-   m->pad_exit_on_release=m->pad_center_at!=0;
-   if(m->pad_exit_on_release)m->pad_center_at=0;
+  if(!consume && key==P_BOTTOM && pad_owned(m))m->pad_hold_since=now;
+  if(!consume && key!=P_OK && timer_value_page(m)){
+   /* Adjust on press; holding repeats. The release is not a menu step. */
+   timer_step(m,key==P_DOWN);m->suppress_release[key]=true;
+   m->timer_repeat_key=(uint8_t)(key+1);m->timer_repeat_at=after(now,P_TIMER_REPEAT_DELAY_MS);
   }
  } else if(event==P_LONG) {
   if(m->pressed[key]&&!m->suppress_release[key]&&key==P_UP&&
@@ -319,22 +355,25 @@ void p_input(p_model_t *m,p_key_t key,p_event_t event,uint64_t now,uint32_t rand
    if(m->page==P_PEER||m->focus<=m->room.count)m->room_action=P_ROOM_TALK_START;
    m->last_input_ms=now;changed(m,false);
   }
-  if(m->pressed[key] && !m->suppress_release[key] && key==P_OK &&
-     !(m->page==P_PAD_PLAY && m->pad.slot && m->pad.mode!=PAD_COURT)) {
+  if(m->pressed[key] && !m->suppress_release[key] && key==P_OK && !pad_owned(m)) {
    /* Navigation always has an explicit return row; no hidden long-press exit. */
    m->suppress_release[key]=true;
   }
  } else {
   if(key==P_UP&&(m->page==P_ROOM||m->page==P_PEER))m->room_action=P_ROOM_TALK_STOP;
+  if(m->timer_repeat_key==key+1)m->timer_repeat_key=0;
   bool act=m->pressed[key] && !m->suppress_release[key];
   m->pressed[key]=false; m->suppress_release[key]=false;
   if(!act) return;
   m->last_input_ms=now;
-  if(m->page==P_PAD_PLAY && m->pad.slot){
-   if(m->pad.mode!=PAD_COURT)return; /* all racing edges go to the garage or the track */
-   if(key!=P_BOTTOM)m->pad_key_plus_one=(uint8_t)key+1;
-   else if(m->pad_exit_on_release){p_back(m,now);}
-   else m->pad_center_at=after(now,300);
+  if(pad_owned(m)){
+   /* A press abandoned after the exit hint is not a game key. Racing and raw
+    * motion pages read held keys from the stream instead of key events; an
+    * unclaimed link gets every key as a button for choosing a game. */
+   bool abandoned=key==P_BOTTOM && m->pad_exit_hint;
+   if(key==P_BOTTOM)m->pad_hold_since=0;
+   if(m->pad_exit_hint){m->pad_exit_hint=false;changed(m,false);}
+   if((!m->pad.slot || m->pad.mode==PAD_COURT) && !abandoned)m->pad_key_plus_one=(uint8_t)key+1;
    return;
   }
   unsigned count=p_menu_count(m);
@@ -445,24 +484,51 @@ int p_save_restore(p_model_t *m,const uint8_t *a,size_t a_len,const uint8_t *b,s
 bool p_key_from_bsp_index(unsigned index,p_key_t *out){if(index>2||!out)return false;*out=(p_key_t)index;return true;}
 bool p_key_from_adc_mv(int millivolts,p_key_t *out){if(millivolts<0||millivolts>=1900||!out)return false;*out=millivolts<150?P_TOP:millivolts<447?P_MIDDLE:P_BOTTOM;return true;}
 void p_model_shake(p_model_t *m,unsigned active_ms,uint32_t random,uint64_t now) {
- if(m->page!=P_FORTUNE||m->fortune.revealed||m->sensor!=P_SENSOR_READY||!active_ms)return;
+ if(m->page!=P_FORTUNE||m->fortune.revealed||m->fortune.drawn||m->sensor!=P_SENSOR_READY||!active_ms)return;
  if(p_fortune_advance(&m->fortune,active_ms,random)) {
-  m->focus=0;
-  if(m->fortune.tutorial && !m->tutorial_seen){m->tutorial_seen=true;m->dirty=true;}
-  for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
+  /* The sound tells a shaking hand, which cannot see the screen, to stop. */
+  m->fortune_drawn_at=now;m->cue_pending=P_CUE_DRAWN;m->focus=0;
  }
  m->last_input_ms=now;m->display_dim=m->display_off=false;changed(m,false);
+}
+
+void p_model_face(p_model_t *m,bool down,uint64_t now) {
+ if(m->page!=P_TIMER&&m->page!=P_ALARM)return;
+ if(!m->face_seen||down!=m->face_is_down){m->face_seen=true;m->face_is_down=down;m->face_since=now;}
+ uint64_t held=now>=m->face_since?now-m->face_since:0;
+ if(!down){
+  /* Edge-on and hand-held readings are not "down"; any of them re-arms. */
+  if(held<P_FACE_ARM_MS)return;
+  m->face_armed=true;
+  if(m->face_down){
+   m->face_down=false;m->alarm_active=m->ring_pending=false;
+   for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
+   m->last_input_ms=now;m->display_dim=m->display_off=false;changed(m,false);
+  }
+  return;
+ }
+ if(held>=P_FACE_BLANK_MS&&!m->face_down){m->face_down=true;changed(m,false);}
+ if(!m->face_armed||held<P_FACE_START_MS)return;
+ if(m->page==P_ALARM){
+  m->phase=m->phase==P_FOCUS?P_REST:P_FOCUS;m->timer_state=P_TIMER_IDLE;
+  start_timer(m,now);page(m,P_TIMER);
+ }else if(m->timer_state!=P_TIMER_RUNNING)start_timer(m,now);
+ else {m->face_armed=false;return;}
+ m->cue_pending=P_CUE_START;m->last_input_ms=now;
 }
 
 void p_model_pad_view(p_model_t *m,const p_pad_view_t *view) {
  if(m->page!=P_PAD_PLAY)return;
  const p_pad_view_t *old=&m->pad;
+ /* Widget values stream at up to ~11 Hz; the UI applies them without a rebuild. */
+ memcpy(m->pad.values,view->values,sizeof m->pad.values);
  if(old->generation==view->generation && old->slot==view->slot && old->mode==view->mode &&
     old->claimed_at==view->claimed_at && old->advertising==view->advertising &&
-    old->failed==view->failed && old->has_screen==view->has_screen &&
-    !strcmp(old->name,view->name) && !memcmp(&old->screen,&view->screen,sizeof old->screen))return;
- if(m->pad.slot!=view->slot || (view->slot && m->pad.generation!=view->generation)){
-  m->pad_center_at=0;m->pad_key_plus_one=0;m->pad_exit_on_release=false;m->pad_center_due=false;
+    old->failed==view->failed && old->has_screen==view->has_screen && old->linked==view->linked &&
+    !strcmp(old->name,view->name) && !memcmp(&old->screen,&view->screen,sizeof old->screen) &&
+    !memcmp(&old->layout,&view->layout,sizeof old->layout))return;
+ if(m->pad.slot!=view->slot || m->pad.linked!=view->linked || (view->slot && m->pad.generation!=view->generation)){
+  m->pad_key_plus_one=0;m->pad_hold_since=0;m->pad_exit_hint=false;
   for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
  }
  m->pad=*view;
