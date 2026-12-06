@@ -1,8 +1,8 @@
-# AI PASSPORT 即玩默认固件 · v0.9.0-preview.1
+# AI PASSPORT 即玩默认固件 · v0.9.0-preview.2
 
 首次使用或从旧版升级，请下载完整四段烧录包。解压后按照包内的 `INSTALL.md` 操作，便能获得海湾竞速手柄和 Wi-Fi 更新功能。已有本版常驻安装器的设备，也可选用单独的手机更新包。
 
-[下载完整四段烧录包](https://github.com/FoloToy/ai-passport-default-firmware/releases/download/v0.9.0-preview.1/ai-passport-offline-v0.9.0-preview.1-partitions.zip) · [版本说明与全部下载](https://github.com/FoloToy/ai-passport-default-firmware/releases/tag/v0.9.0-preview.1)
+[下载完整四段烧录包](https://github.com/FoloToy/ai-passport-default-firmware/releases/download/v0.9.0-preview.2/ai-passport-offline-v0.9.0-preview.2-partitions.zip) · [版本说明与全部下载](https://github.com/FoloToy/ai-passport-default-firmware/releases/tag/v0.9.0-preview.2)
 
 ESP32-C3 / 8 MB，240×320 竖屏。体感版使用 QMI8658A 六轴传感器。首次冷启动播完 FoloToy 字标和音乐后进入摇签，之后冷启动回首页。日常玩法无需配网。首页标题为 Motion Play，六个入口依次为摇一摇抽签、名片相册、番茄钟、新手教程、体感手柄、更多玩法。
 
@@ -36,7 +36,7 @@ ctest --test-dir build-host --output-on-failure
 python3 -m unittest discover -s tools/tests
 python3 tools/render_preview.py
 python3 tools/check_panel.py
-python3 scripts/release.py --output-dir release/v0.9.0-preview.1
+python3 scripts/release.py --output-dir release/v0.9.0-preview.2
 ```
 
 体感驱动来自 FoloToy 的 motion-block 示例，支持共享 I²C 上的两个标准地址。固件只在摇签、番茄钟页和体感手柄期间启用 IMU，退出后关闭。开机探测最多重试 3 次（每次间隔 30 ms），普通版因此多花约 0.1 秒；探测结果只影响本次开机，不写入存储。体感样机的动作灵敏度、扣放判定和实际扬声器起声偏差待实测。驱动取自 [FoloToy 体感示例固定版本](https://github.com/FoloToy/folo-ai-passport-firmware-demo/tree/c472b5b7f64a6b3ef5e13907c8d0b5cfd3df6c81/components/bsp)。
