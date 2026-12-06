@@ -65,32 +65,22 @@ static bool locked(installer_status_t status) {
 }
 
 static bool app_code_available(const installer_screen_t *s) {
-    return s->channel==CHANNEL_APP && s->phone_connected && s->app_code && !locked(s->status);
+    return s->phone_connected && s->app_code && !locked(s->status);
 }
 
 bool installer_key(installer_screen_t *s, installer_key_t key) {
     if(locked(s->status))return false;
-    if(s->channel==CHANNEL_MENU){
-        unsigned count=s->can_exit ? 3u : 2u;
-        if(key==INSTALL_KEY_CONFIRM){
-            if(s->focus==2)return s->can_exit;
-            s->channel=s->focus==0 ? CHANNEL_WECHAT : CHANNEL_APP;
-            s->focus=0;
-        }else s->focus=(s->focus+(key==INSTALL_KEY_UP ? count-1 : 1))%count;
-    }else if(key==INSTALL_KEY_CONFIRM){
+    if(key==INSTALL_KEY_CONFIRM){
         if(s->show_app_code)s->show_app_code=false;
         else if(app_code_available(s) && s->focus==1)s->show_app_code=true;
-        else {
-            s->focus=s->channel==CHANNEL_APP ? 1 : 0;
-            s->channel=CHANNEL_MENU;
-        }
+        else return s->can_exit;
     }else if(app_code_available(s) && !s->show_app_code)s->focus=1-s->focus;
     return false;
 }
 
 static void wechat_code(band_t *band)
 {
-    const int x = (240 - WECHAT_SIZE) / 2, y = 70;
+    const int x = (240 - WECHAT_SIZE) / 2, y = 66;
     for (int row = band->y; row < band->y + band->h; ++row) {
         if (row < y || row >= y + WECHAT_SIZE) continue;
         for (int col = 0; col < WECHAT_SIZE; ++col) {
@@ -172,7 +162,7 @@ static void update_band(band_t *b,const installer_screen_t *s,palette_t p){
             label(b,-1,117,"请使用电脑刷入",p.ink);break;
     }
     update_action_t actions[3];unsigned n=update_actions(u,actions);
-    static const char *const names[]={"","返回","更换 Wi-Fi","重新检查","安装新版","手机安装其他玩法"};
+    static const char *const names[]={"","返回","更换 Wi-Fi","重新检查","安装新版","用手机换一个玩法"};
     for(unsigned i=0;i<n;i++){
         int y=281-(int)(n-i)*32;
         bool focus=i==s->focus;
@@ -188,9 +178,8 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
     palette_t p=palettes[s->theme<3?s->theme:0];
     for(int i=0;i<240*height;i++)pixels[i]=p.bg;
     if(s->updating){update_band(&b,s,p);return;}
-    bool menu=s->channel==CHANNEL_MENU;
-    if(!locked(s->status) && (!menu || s->can_exit)){
-        bool back=menu ? s->focus==2 : s->show_app_code || s->focus==0;
+    if(!locked(s->status) && s->can_exit){
+        bool back=s->show_app_code || s->focus==0 || !app_code_available(s);
         rect(&b,12,5,54,25,back?p.accent:p.surface);
         label(&b,19,5,"返回",back?p.action:p.ink);
     }
@@ -203,26 +192,15 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
         return;
     }
     if(!locked(s->status)){
-        if(menu){
-            label(&b,-1,59,"选择安装方式",p.ink);
-            entry(&b,111,"微信小程序安装",s->focus==0,p);
-            entry(&b,173,"手机 APP 安装",s->focus==1,p);
-            label(&b,-1,290,"上中切换 · 下键确认",p.ink);return;
-        }
         if(!s->phone_connected){
-            if(s->channel==CHANNEL_WECHAT){
-                label(&b,-1,38,"微信小程序安装",p.accent);
-                wechat_code(&b);
-                label(&b,-1,251,"微信扫一扫打开小程序",p.ink);
-            }else{
-                label(&b,-1,61,"手机 APP 安装",p.accent);
-                label(&b,-1,121,"打开 AI Passport App",p.ink);
-                label(&b,-1,228,"安卓 App 可从官网下载",p.ink);
-                label(&b,-1,253,"ai-passport.folotoy.cn",p.ink);
-            }
+            /* Mini program and App share this one screen: same code, same pairing. */
+            label(&b,-1,38,"会完全覆盖当前玩法",p.accent);
+            wechat_code(&b);
+            label(&b,-1,245,"微信扫码，或打开 App",p.ink);
             char connect[64];snprintf(connect,sizeof connect,"在「设备」选尾号 %s",s->suffix);
-            label(&b,-1,s->channel==CHANNEL_WECHAT?275:176,connect,p.accent);
-            label(&b,-1,297,"下键返回",p.ink);return;
+            label(&b,-1,270,connect,p.accent);
+            if(s->can_exit)label(&b,-1,295,"下键返回",p.ink);
+            return;
         }
         if(s->show_app_code && app_code_available(s)){
             label(&b,-1,38,"App 安装码",p.accent);app_code(&b,s->app_code);
@@ -258,5 +236,5 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
     if(app_code_available(s)){
         entry(&b,223,"显示 App 安装码",s->focus==1,p);
         label(&b,-1,290,"上中切换 · 下键确认",p.ink);
-    }else label(&b,-1,292,"下键返回",p.ink);
+    }else if(s->can_exit)label(&b,-1,292,"下键返回",p.ink);
 }

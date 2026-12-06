@@ -1,38 +1,28 @@
 #include "passport_runtime.h"
 #include "passport_audio.h"
-#include "passport_radio.h"
 #include "passport_pad_ble.h"
-#include "passport_room_app.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
 static p_card_info_t info;
-static bool card_on,radio_on,fail_init,fail_start,fail_stop,fail_radio,fail_audio_pause,activity;
+static bool card_on,fail_init,fail_start,fail_stop,fail_audio_pause,activity;
 static bool pad_on,fail_pad_stop;
 static p_pad_view_t pad_view;
 static unsigned pad_keys;
-static unsigned card_inits,card_starts,card_stops,room_updates,acks;
+static unsigned card_inits,card_starts,card_stops,acks;
 static uint32_t acknowledged;
 static p_model_t m;static p_runtime_t r;
 bool p_card_init(void){card_inits++;info.ready=!fail_init;return !fail_init;}
-bool p_card_start(void){card_starts++;assert(!radio_on&&!pad_on);if(fail_start)return false;card_on=true;info.ble_ready=true;info.ble_error=false;return true;}
+bool p_card_start(void){card_starts++;assert(!pad_on);if(fail_start)return false;card_on=true;info.ble_ready=true;info.ble_error=false;return true;}
 bool p_card_stop(void){card_stops++;if(fail_stop)return false;card_on=false;info.ble_ready=false;info.receiving=info.decoding=false;info.pending_photo_generation=0;return true;}
 void p_card_snapshot(p_card_info_t*out){*out=info;}
 bool p_card_busy(void){return info.receiving||info.decoding;}
 bool p_card_take_activity(void){bool yes=activity;activity=false;return yes;}
 void p_card_photo_presented(uint32_t gen){assert(card_on&&gen==info.pending_photo_generation);acks++;acknowledged=gen;info.pending_photo_generation=0;}
-bool p_radio_stop(void){if(fail_radio)return false;radio_on=false;return true;}
-void p_room_update(p_model_t *model,uint64_t now){(void)now;room_updates++;if(model->page==P_ROOM){assert(!card_on&&!pad_on);radio_on=true;}else if(!fail_radio)radio_on=false;}
-void p_room_action(p_model_t *model,uint64_t now){(void)model;(void)now;}
-void p_room_halt_talk(uint64_t now){(void)now;}
-bool p_room_stop(void *p){(void)p;bool closed=p_radio_stop();return p_audio_pause()&&closed;}
-void p_room_resume(void *p){(void)p;p_audio_resume();}
 bool p_audio_pause(void){return !fail_audio_pause;}
 void p_audio_resume(void){}
-void p_audio_set_room(bool enabled,uint8_t volume){(void)enabled;(void)volume;}
-void p_audio_set_gates(uint32_t tx,uint32_t rx){(void)tx;(void)rx;}
-bool p_pad_ble_start(void){assert(!radio_on&&!card_on);return pad_on=true;}
+bool p_pad_ble_start(void){assert(!card_on);return pad_on=true;}
 bool p_pad_ble_stop(void){if(fail_pad_stop)return false;pad_on=false;return true;}
 void p_pad_ble_poll(uint32_t now,bool sensor,bool calibrated,p_pad_view_t *view){
  (void)now;(void)calibrated;(void)sensor;assert(pad_on);*view=pad_view;
@@ -43,7 +33,7 @@ void p_pad_ble_input(const p_pad_packet_t *packet,uint32_t gen){
  if(packet->bytes[0]==PAD_BUTTON)pad_keys++;
  else{assert(packet->bytes[0]==PAD_DRIVE_AXES || packet->bytes[0]==PAD_DRIVE || packet->bytes[0]==PAD_MOTION_FRAME);last_drive=*packet;drive_count++;}
 }
-static void reset(void){pad_on=fail_pad_stop=false;pad_keys=0;pad_view=(p_pad_view_t){.advertising=true};memset(&info,0,sizeof info);card_on=radio_on=fail_init=fail_start=fail_stop=fail_radio=fail_audio_pause=activity=false;card_inits=card_starts=card_stops=room_updates=acks=0;acknowledged=0;p_init(&m,0,0,384,100);p_runtime_init(&r,&m,100);}
+static void reset(void){pad_on=fail_pad_stop=false;pad_keys=0;pad_view=(p_pad_view_t){.advertising=true};memset(&info,0,sizeof info);card_on=fail_init=fail_start=fail_stop=fail_audio_pause=activity=false;card_inits=card_starts=card_stops=acks=0;acknowledged=0;p_init(&m,0,0,384,100);p_runtime_init(&r,&m,100);}
 static void input(p_key_t k,p_event_t e,uint64_t now){p_runtime_input(&r,k,e,now,0);}
 static void shake_page_never_captures_voice(void){
  reset();m.page=P_FORTUNE;input(P_BOTTOM,P_PRESS,100);input(P_BOTTOM,P_LONG,1300);input(P_BOTTOM,P_RELEASE,2400);
@@ -56,9 +46,9 @@ static void controller_radio_ownership(void){
  m.sensor=P_SENSOR_READY;p_runtime_update(&r,102);assert(pad_on&&!p_runtime_busy(&r));
  pad_view.slot=2;assert(p_runtime_update(&r,103)&&p_runtime_busy(&r)&&m.pad.slot==2);
  input(P_TOP,P_PRESS,104);input(P_TOP,P_RELEASE,105);assert(pad_keys==1);
- m.page=P_ROOM;fail_pad_stop=true;p_runtime_update(&r,110);assert(pad_on&&!radio_on);
- fail_pad_stop=false;p_runtime_update(&r,1200);assert(!pad_on&&radio_on);
- m.page=P_PAD_PLAY;p_runtime_update(&r,1300);assert(pad_on&&!radio_on);
+ m.page=P_HOME;fail_pad_stop=true;p_runtime_update(&r,110);assert(pad_on);
+ fail_pad_stop=false;p_runtime_update(&r,1200);assert(!pad_on);
+ m.page=P_PAD_PLAY;p_runtime_update(&r,1300);assert(pad_on);
  m.page=P_CARD;p_runtime_update(&r,1400);assert(card_on&&!pad_on);
  m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;p_runtime_update(&r,1500);assert(pad_on);
  assert(p_runtime_stop(&r)&&!pad_on&&!m.pad.slot);
@@ -89,14 +79,13 @@ static void leave_and_supersede_cannot_false_done(void){
  p_runtime_rendered(&r,5,62);p_runtime_presented(&r,62,108);assert(acks==1&&acknowledged==5);
 }
 static void failures_mutual_exclusion_and_sleep_recovery(void){
- reset();m.page=P_CARD;radio_on=fail_radio=true;p_runtime_update(&r,100);assert(!card_on&&!card_starts);
- fail_radio=false;fail_init=true;p_runtime_update(&r,2200);assert(!card_on&&card_inits==1);
+ reset();m.page=P_CARD;fail_init=true;p_runtime_update(&r,2200);assert(!card_on&&card_inits==1);
  fail_init=false;p_runtime_update(&r,2300);assert(card_inits==1);p_runtime_update(&r,4300);assert(card_on);
- fail_stop=true;m.page=P_ROOM;p_runtime_update(&r,4400);assert(card_on&&!radio_on&&p_runtime_busy(&r));
- fail_stop=false;p_runtime_update(&r,6500);assert(!card_on&&radio_on);
- m.page=P_CARD;p_runtime_update(&r,6600);assert(card_on&&!radio_on&&card_inits==2);
+ fail_stop=true;m.page=P_HOME;p_runtime_update(&r,4400);assert(card_on&&p_runtime_busy(&r));
+ fail_stop=false;p_runtime_update(&r,6500);assert(!card_on);
+ m.page=P_CARD;p_runtime_update(&r,6600);assert(card_on&&card_inits==2);
  fail_stop=true;assert(!p_runtime_stop(&r));p_runtime_resume(&r);fail_stop=false;p_runtime_update(&r,9000);assert(card_on);
- assert(p_runtime_stop(&r));assert(!card_on&&!radio_on);p_runtime_resume(&r);p_runtime_update(&r,9100);assert(card_on);
+ assert(p_runtime_stop(&r));assert(!card_on);p_runtime_resume(&r);p_runtime_update(&r,9100);assert(card_on);
 }
 static void binding_loss_and_new_session_retry(void){
  reset();m.page=P_CARD;fail_start=true;p_runtime_update(&r,100);assert(!card_on&&r.card_stop_pending);
@@ -112,7 +101,7 @@ static void binding_loss_and_new_session_retry(void){
 static void transfer_wake_and_audio_stop_failure(void){
  reset();m.page=P_CARD;p_runtime_update(&r,100);m.display_off=m.display_dim=true;info.receiving=true;p_runtime_update(&r,110);
  assert(p_runtime_busy(&r)&&!m.display_off&&!m.display_dim&&m.last_input_ms==110);
- fail_audio_pause=true;assert(!p_runtime_stop(&r)&&!card_on&&!radio_on);
+ fail_audio_pause=true;assert(!p_runtime_stop(&r)&&!card_on);
  p_runtime_resume(&r);fail_audio_pause=false;p_runtime_update(&r,120);assert(card_on&&card_inits==1);
  assert(p_runtime_stop(&r)&&!p_runtime_busy(&r));
 }
@@ -178,4 +167,4 @@ static void motion_inputs(void){
  input(P_MIDDLE,P_RELEASE,150);assert(!last_drive.bytes[13]&&!pad_keys);
  p_runtime_update(&r,221);assert(!last_drive.bytes[14]&&!le16(last_drive.bytes+5));
 }
-int main(void){race_inputs();motion_inputs();connected_dialog_is_once_per_visit_and_consumes_held_keys();shake_page_never_captures_voice();controller_radio_ownership();linked_zone_gets_keys();old_photo_never_ack_new_photo_real_ticket();leave_and_supersede_cannot_false_done();failures_mutual_exclusion_and_sleep_recovery();binding_loss_and_new_session_retry();transfer_wake_and_audio_stop_failure();asynchronous_sync_and_generic_error_are_distinct();final_sleep_guard_consumes_real_activity();puts("runtime: radio ownership, photo presentation and sleep passed");return 0;}
+int main(void){race_inputs();motion_inputs();connected_dialog_is_once_per_visit_and_consumes_held_keys();shake_page_never_captures_voice();controller_radio_ownership();linked_zone_gets_keys();old_photo_never_ack_new_photo_real_ticket();leave_and_supersede_cannot_false_done();failures_mutual_exclusion_and_sleep_recovery();binding_loss_and_new_session_retry();transfer_wake_and_audio_stop_failure();asynchronous_sync_and_generic_error_are_distinct();final_sleep_guard_consumes_real_activity();puts("runtime: BLE service ownership, photo presentation and sleep passed");return 0;}

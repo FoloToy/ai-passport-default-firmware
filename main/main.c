@@ -6,14 +6,13 @@
 #include "passport_ui.h"
 #include "passport_audio.h"
 #include "passport_storage.h"
-#include "passport_room_app.h"
-#include "passport_radio.h"
 #include "passport_power.h"
 #include "passport_runtime.h"
 #include "passport_battery.h"
 #include "bsp_display.h"
 #include "bsp_button.h"
 #include "bsp_battery.h"
+#include "bsp_qmi8658a.h"
 #include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -67,6 +66,15 @@ static bool battery_poll(uint64_t now){
     default:return false;
     }
 }
+/* Motion and standard Passports share this firmware; only the Motion board
+ * carries a QMI8658A. A few short retries keep a slow bus from demoting it. */
+static bool motion_board(void){
+    for(unsigned attempt=0;attempt<3;attempt++){
+        if(bsp_qmi8658a_present())return true;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    return false;
+}
 void app_main(void){
     ESP_LOGI("passport","Offline v%s",P_FIRMWARE_VERSION);
     uint64_t now=now_ms();p_init(&model,0,0,(uint16_t)p_answer_count,now);
@@ -84,6 +92,8 @@ void app_main(void){
     ESP_ERROR_CHECK(bsp_display_init());
     if(!bsp_lvgl_init()){ESP_LOGE("passport","Cannot start display");return;}
     p_battery_init(&gauge,now);(void)battery_poll(now);(void)battery_poll(now_ms());
+    bool motion_hw=motion_board();p_model_hardware(&model,motion_hw);
+    ESP_LOGI("passport","hardware=%s",motion_hw?"motion":"standard (no QMI8658A)");
     ESP_ERROR_CHECK(bsp_button_init(button,NULL));
     if(bsp_lvgl_lock(-1)){p_ui_init();p_ui_render(&model,p_battery_level(&gauge),p_battery_charging(&gauge),now,true);bsp_lvgl_arm_first_frame();bsp_lvgl_unlock();}
     const uint8_t levels[]={30,60,100};bsp_display_backlight(0);
@@ -116,8 +126,7 @@ void app_main(void){
         activity=p_runtime_update(&runtime,now)||activity;
         now=now_ms();
         bool shaking_page=model.page==P_FORTUNE&&!model.fortune.revealed&&!model.fortune.drawn;
-        p_imu_mode_t motion_mode=shaking_page?IMU_FORTUNE:
-            model.page==P_DUEL && (model.room.phase==DUEL_RULES||model.room.phase==DUEL_COUNTDOWN)?IMU_DUEL:
+        p_imu_mode_t motion_mode=model.standard_hw?IMU_OFF:shaking_page?IMU_FORTUNE:
             model.page==P_PAD_PLAY?IMU_PAD:
             model.page==P_TIMER||model.page==P_ALARM?IMU_TIMER:IMU_OFF;
         p_imu_report_t motion=p_imu_poll(motion_mode);
@@ -141,9 +150,6 @@ void app_main(void){
         }
         if(motion_mode==IMU_FORTUNE && motion.shake_ms) {
             p_model_shake(&model,motion.shake_ms,esp_random(),now);activity=true;
-        } else if(motion_mode==IMU_DUEL){
-            p_room_lift(motion.lifted,motion.lift_ms,(uint32_t)now,motion.status);
-            p_room_shake(motion.shakes,(uint32_t)now);
         }
         p_audio_shake(motion_mode==IMU_FORTUNE && shaking_page &&
                       motion.status==P_SENSOR_READY && motion.moving, p_volume_percent(&model));
@@ -151,7 +157,6 @@ void app_main(void){
         /* Must follow input/expiry/session processing: an upload whose page was
          * left, superseded or cancelled may not receive a false display DONE. */
         completed_frames(now);
-        if(p_radio_busy()){model.last_input_ms=now;model.display_dim=model.display_off=false;}
         if(model.ring_pending||model.test_chime_pending){p_audio_play(p_volume_percent(&model));model.ring_pending=model.test_chime_pending=false;}
         bool audio_failed;
         if(p_audio_take_status(&audio_failed)&&model.audio_error!=audio_failed){model.audio_error=audio_failed;model.revision++;}
@@ -162,7 +167,7 @@ void app_main(void){
         uint8_t brightness=!bsp_lvgl_first_frame_ready()||model.display_off||model.face_down?0:model.display_dim?10:levels[model.brightness_index];
         if(brightness!=previous_brightness){bsp_display_backlight(brightness);previous_brightness=brightness;}
         (void)battery_poll(now);
-        bool opening=(model.page==P_INSTALLER || model.page==P_UPDATE) && !model.installer_failed;
+        bool opening=((model.page==P_INSTALLER && model.installer_confirmed) || model.page==P_UPDATE) && !model.installer_failed;
         if(!opening)handoff_ticket=0;
         if(!model.display_off&&bsp_lvgl_lock(50)){
             p_ui_render(&model,p_battery_level(&gauge),p_battery_charging(&gauge),now,false);
@@ -191,7 +196,7 @@ void app_main(void){
             next_save=now+(ok?1000:5000);
         }
         bool held=model.pressed[0]||model.pressed[1]||model.pressed[2];
-        bool busy=held||model.timer_state==P_TIMER_RUNNING||model.alarm_active||p_room_busy()||p_audio_busy()||
+        bool busy=held||model.timer_state==P_TIMER_RUNNING||model.alarm_active||p_audio_busy()||
                   model.page==P_BOOT||p_runtime_busy(&runtime);
         if(p_power_update(&power,now,activity,busy)){
             bool saved=!model.dirty||p_storage_save(&model,now);
@@ -209,6 +214,6 @@ void app_main(void){
             logged_page=model.page;
         }
         if(spent>=120)ESP_LOGW("passport","slow loop %ums page=%u",(unsigned)spent,(unsigned)model.page);
-        vTaskDelay(pdMS_TO_TICKS(p_room_page(model.page)?5:20));
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
 }

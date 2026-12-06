@@ -11,8 +11,8 @@ unsigned p_installer_returned(void)
 {
     passport_boot_request_t request;
     if(!passport_read_request(&request))return 0;
-    unsigned focus=passport_is_request(&request,PASSPORT_UPDATE_RETURN)?5:
-                   passport_is_request(&request,PASSPORT_INSTALL_RETURN)?4:0;
+    unsigned focus=passport_is_request(&request,PASSPORT_UPDATE_RETURN)?3:
+                   passport_is_request(&request,PASSPORT_INSTALL_RETURN)?2:0;
     return focus && passport_clear_request()?focus:0;
 }
 

@@ -150,6 +150,23 @@ static esp_err_t qmi_try_address(uint8_t address) {
     return remove_err == ESP_OK ? ESP_ERR_NOT_FOUND : remove_err;
 }
 
+bool bsp_qmi8658a_present(void) {
+    if (s_dev) return true;
+    if (bsp_i2c_init() != ESP_OK) return false;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    const uint8_t addresses[] = {
+        BSP_I2C_QMI8658A_ADDR_HIGH,
+        BSP_I2C_QMI8658A_ADDR_LOW,
+    };
+    for (size_t i = 0; i < sizeof(addresses) / sizeof(addresses[0]); i++) {
+        if (qmi_try_address(addresses[i]) == ESP_OK) {
+            (void)qmi_remove_device();
+            return true;
+        }
+    }
+    return false;
+}
+
 esp_err_t bsp_qmi8658a_init(void) {
     if (s_dev) return ESP_OK;
 

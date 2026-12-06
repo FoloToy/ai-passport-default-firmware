@@ -86,14 +86,14 @@ int main(void)
         assert(request.theme == theme && !p_installer_returned());
         assert(passport_clear_request());
         assert(passport_write_request(PASSPORT_INSTALL_RETURN, theme));
-        assert(p_installer_returned() && !p_installer_returned());
+        assert(p_installer_returned()==2 && !p_installer_returned());
     }
     strcpy(descriptor.version,"4.0-default.3");assert(!p_update_enter(1,"0.9.0-preview.1"));
     strcpy(descriptor.version,"4.0-default.4");assert(p_update_enter(1,"0.9.0-preview.1"));
     passport_boot_request_t update;
     assert(passport_read_request(&update) && passport_is_request(&update,PASSPORT_INSTALL_REQUEST));
     assert(update.purpose==PASSPORT_UPDATE_MAGIC && update.purpose_check==~update.purpose && !strcmp(update.version,"0.9.0-preview.1"));
-    assert(passport_write_request(PASSPORT_UPDATE_RETURN,1) && p_installer_returned()==5 && !p_installer_returned());
+    assert(passport_write_request(PASSPORT_UPDATE_RETURN,1) && p_installer_returned()==3 && !p_installer_returned());
     puts("Menu admission, three theme handoffs, failed writes and one-shot return verified.");
     return 0;
 }

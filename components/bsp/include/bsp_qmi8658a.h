@@ -1,6 +1,7 @@
 // QST QMI8658A 六轴 IMU。复用 BSP 共享 I2C 总线,自动探测 0x6A/0x6B。
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
 
@@ -12,6 +13,10 @@ typedef struct {
 // 初始化为 accel +/-4 g、gyro +/-512 dps、6-DoF ODR 224.2 Hz。
 // WHO_AM_I 不是 0x05 或两个地址都不应答时返回 ESP_ERR_NOT_FOUND。
 esp_err_t bsp_qmi8658a_init(void);
+
+// 只读 WHO_AM_I 判断板上有没有 QMI8658A，不配置、不启动传感器，读完即释放句柄。
+// 用于开机区分 Motion 版和普通版；传感器已打开时直接返回 true。
+bool bsp_qmi8658a_present(void);
 
 // 读取一帧经时间戳一致性筛查、已换算的六轴数据。尚无新数据时返回 ESP_ERR_NOT_FINISHED。
 esp_err_t bsp_qmi8658a_read(bsp_qmi8658a_sample_t *sample);

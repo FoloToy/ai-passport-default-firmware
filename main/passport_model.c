@@ -15,9 +15,12 @@ static void changed(p_model_t *m,bool persistent) {
  m->revision++;
  if(persistent) m->dirty=true;
 }
+static p_sensor_status_t sensor_on_entry(const p_model_t *m){return m->standard_hw?P_SENSOR_MISSING:P_SENSOR_STARTING;}
+/* A standard device never sees the shake onboarding, so its logo is skippable too. */
+static bool onboarded(const p_model_t *m){return m->tutorial_seen||m->standard_hw;}
 static void page(p_model_t *m,p_page_t target) {
  if(m->page==P_HOME) m->home_focus=m->focus;
- if(target==P_INSTALLER || target==P_UPDATE)m->installer_failed=false;
+ if(target==P_INSTALLER || target==P_UPDATE)m->installer_failed=m->installer_confirmed=false;
  m->unsupported_home_at=0;
  if(!((m->page==P_TIMER||m->page==P_ALARM)&&(target==P_TIMER||target==P_ALARM))){
   m->face_seen=m->face_is_down=m->face_down=false;m->face_since=0;
@@ -25,12 +28,12 @@ static void page(p_model_t *m,p_page_t target) {
  m->face_armed=false;
  if(target==P_FORTUNE) {
   p_fortune_reset(&m->fortune,m->page==P_BOOT&&!m->tutorial_seen);
-  m->sensor=P_SENSOR_STARTING;
+  m->sensor=sensor_on_entry(m);
  }
  if(m->page==P_FORTUNE && m->fortune.tutorial && target==P_HOME && !m->tutorial_seen) {
   m->tutorial_seen=true;changed(m,true);
  }
- if(target==P_DUEL || target==P_CONTROLLER || target==P_PAD_PLAY)m->sensor=P_SENSOR_STARTING;
+ if(target==P_CONTROLLER || target==P_PAD_PLAY)m->sensor=sensor_on_entry(m);
  if(target==P_PAD_PLAY || m->page==P_PAD_PLAY){
   m->pad=(p_pad_view_t){0};m->pad_calibrated=false;m->pad_exit_hint=false;m->pad_hold_since=0;m->pad_key_plus_one=0;m->pad_axes_valid=false;
  }
@@ -77,6 +80,11 @@ void p_init(p_model_t *m,uint16_t count,uint32_t id,uint16_t answers,uint64_t no
 void p_boot_begin(p_model_t *m) {
  m->boot_visible=false;m->boot_sound_pending=false;page(m,P_BOOT);
 }
+void p_model_hardware(p_model_t *m,bool motion) {
+ m->standard_hw=!motion;
+ if(!motion)m->sensor=P_SENSOR_MISSING;
+ changed(m,false);
+}
 void p_boot_visible(p_model_t *m,uint64_t now) {
  if(m->page!=P_BOOT || m->boot_visible)return;
  m->boot_visible=true;m->boot_started_ms=now;m->boot_sound_pending=true;
@@ -85,17 +93,15 @@ void p_boot_visible(p_model_t *m,uint64_t now) {
 static void boot_finish(p_model_t *m,uint64_t now) {
  m->boot_sound_pending=false;m->last_input_ms=now;
  for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
- page(m,m->tutorial_seen?P_HOME:P_FORTUNE);
+ page(m,onboarded(m)?P_HOME:P_FORTUNE);
 }
 unsigned p_menu_count(const p_model_t *m) {
  switch(m->page) {
  case P_HOME:return 6;
  case P_CONTROLLER:case P_PAD_PLAY:return 1;
- case P_MORE:return 7;
- case P_UPDATE:case P_INSTALLER:return m->installer_failed?2:1;
- case P_ROOM:return m->room.failed?1u:(unsigned)m->room.count+2u;
- case P_PEER:return 3;
- case P_DUEL:return m->room.phase==DUEL_RULES&&!m->room.player_ready&&m->sensor!=P_SENSOR_MISSING?2u:1u;
+ case P_MORE:return 5;
+ case P_UPDATE:return m->installer_failed?2:1;
+ case P_INSTALLER:return m->installer_failed||!m->installer_confirmed?2:1;
  case P_CARD:return 3;
  case P_ALBUM:return 1;
  case P_CARD_CONNECT:return m->card_connection_dialog?2:1;
@@ -110,7 +116,7 @@ unsigned p_menu_count(const p_model_t *m) {
  default:return 1;
  }
 }
-static const p_page_t more_pages[]={P_VIDEO,P_GUIDE,P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_HOME};
+static const p_page_t more_pages[]={P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_HOME};
 /* Leaving a "More" child lands on the row that opened it. */
 static void back_to_more(p_model_t *m) {
  p_page_t from=m->page;unsigned row=0;
@@ -121,11 +127,10 @@ void p_back(p_model_t *m,uint64_t now) {
  m->last_input_ms=now;
  switch(m->page) {
  case P_PAD_PLAY:case P_CONTROLLER:page(m,P_HOME);m->focus=4;break;
- case P_DUEL:m->room_action=P_ROOM_CANCEL;page(m,P_ROOM);break;
- case P_PEER:page(m,P_ROOM);break;
+ case P_TUTORIAL:page(m,P_HOME);m->focus=3;break;
  case P_ALBUM:page(m,P_CARD);m->focus=1;break;
  case P_CARD_CONNECT:page(m,P_CARD);break;
- case P_VIDEO:case P_GUIDE:case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:back_to_more(m);break;
+ case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:back_to_more(m);break;
  case P_CARD:case P_WORDS:case P_WORD_CARD:case P_WORD_STATS:page(m,P_HOME);break;
  case P_TIMER_FOCUS:m->timer_draft_focus_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);break;
  case P_TIMER_BREAK:m->timer_draft_break_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);m->focus=1;break;
@@ -142,12 +147,13 @@ static void start_timer(p_model_t *m,uint64_t now) {
  m->face_armed=false;
  changed(m,true);
 }
-/* Duration pages: top lowers, middle raises. Below 5 minutes the step is one
- * minute; from 5 up values snap to multiples of five. */
-static void timer_step(p_model_t *m,bool up) {
+/* Duration pages: top lowers, middle raises. A press is always one minute, so
+ * any length can be set; a long hold speeds up by snapping to multiples of five. */
+static void timer_step(p_model_t *m,bool up,bool coarse) {
  uint16_t *value=m->page==P_TIMER_FOCUS?&m->timer_draft_focus_minutes:&m->timer_draft_break_minutes;
  unsigned maximum=m->page==P_TIMER_FOCUS?120u:60u,v=*value;
- if(up)v=v<5u?v+1u:(v/5u+1u)*5u;
+ if(!coarse)v=up?v+1u:v-1u;
+ else if(up)v=v<5u?v+1u:(v/5u+1u)*5u;
  else v=v<=5u?v-1u:(v-1u)/5u*5u;
  if(v<1u)v=1u;
  if(v>maximum)v=maximum;
@@ -161,7 +167,7 @@ static void select_item(p_model_t *m,uint64_t now) {
  unsigned focus=m->focus;
  switch(m->page) {
  case P_HOME: {
-  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_ROOM,P_PAD_PLAY,P_MORE};
+  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_TUTORIAL,P_PAD_PLAY,P_MORE};
   page(m,destinations[focus]); break;
  }
  case P_CONTROLLER:p_back(m,now);break;
@@ -222,6 +228,7 @@ static void select_item(p_model_t *m,uint64_t now) {
  }
  case P_UPDATE:case P_INSTALLER:
   if(focus==0 && m->installer_failed){m->installer_failed=false;changed(m,false);}
+  else if(focus==0 && m->page==P_INSTALLER && !m->installer_confirmed){m->installer_confirmed=true;changed(m,false);}
   else p_back(m,now);
   break;
  case P_SETTINGS:
@@ -234,27 +241,6 @@ static void select_item(p_model_t *m,uint64_t now) {
   if(focus<P_THEME_COUNT){m->theme=(p_theme_t)focus;changed(m,true);}
   else p_back(m,now);
   break;
- case P_ROOM:
-  if(m->room.failed||focus==(unsigned)m->room.count+1u)p_back(m,now);
-  else if(focus>0&&focus<=m->room.count){
-   m->room.game_peer_id=m->room.peers[focus-1].id;
-   m->room.game_peer_suffix=m->room.peers[focus-1].suffix;
-   memcpy(m->room.game_peer_mac,m->room.peers[focus-1].mac,6);
-   m->room.game_peer_boot=m->room.peers[focus-1].boot;
-   m->room.target_id=m->room.game_peer_id;
-   page(m,P_PEER);
-  }
-  break;
- case P_PEER:
-  if(focus==2)p_back(m,now);
-  else {m->duel_game=focus==1?P_GAME_SHAKE:P_GAME_DRAW;m->room_action=P_ROOM_CHALLENGE;page(m,P_DUEL);}
-  break;
- case P_DUEL:
-  if(m->room.phase==DUEL_RULES && m->sensor==P_SENSOR_MISSING){p_back(m,now);break;}
-  if(m->room.phase==DUEL_RULES && !m->room.player_ready && focus==0){
-   if(m->sensor==P_SENSOR_READY)m->room_action=P_ROOM_READY;
-  }else p_back(m,now);
-  changed(m,false);break;
  default:p_back(m,now);break;
  }
 }
@@ -263,7 +249,9 @@ void p_tick(p_model_t *m,uint64_t now) {
   unsigned key=m->timer_repeat_key-1u;
   if(!timer_value_page(m)||!m->pressed[key])m->timer_repeat_key=0;
   else if(now>=m->timer_repeat_at){
-   timer_step(m,key==P_DOWN);m->timer_repeat_at=after(now,P_TIMER_REPEAT_MS);m->last_input_ms=now;
+   timer_step(m,key==P_DOWN,m->timer_repeat_steps>=P_TIMER_FINE_REPEATS);
+   if(m->timer_repeat_steps<UINT8_MAX)m->timer_repeat_steps++;
+   m->timer_repeat_at=after(now,P_TIMER_REPEAT_MS);m->last_input_ms=now;
   }
  }
  if(m->page==P_FORTUNE && m->fortune.drawn && !m->fortune.revealed && elapsed(now,m->fortune_drawn_at,P_FORTUNE_DRAW_MS)) {
@@ -327,7 +315,7 @@ void p_input(p_model_t *m,p_key_t key,p_event_t event,uint64_t now,uint32_t rand
  bool was_first_prompt=m->page==P_FORTUNE && m->fortune.tutorial && !m->fortune.revealed;
  p_tick(m,now);
  if(was_boot) {
-  if(event==P_PRESS) {m->pressed[key]=true;m->suppress_release[key]=true;if(m->tutorial_seen && m->page==P_BOOT)boot_finish(m,now);}
+  if(event==P_PRESS) {m->pressed[key]=true;m->suppress_release[key]=true;if(onboarded(m) && m->page==P_BOOT)boot_finish(m,now);}
   else if(event==P_RELEASE) {m->pressed[key]=false;m->suppress_release[key]=false;}
   return;
  }
@@ -345,22 +333,15 @@ void p_input(p_model_t *m,p_key_t key,p_event_t event,uint64_t now,uint32_t rand
   if(!consume && key==P_BOTTOM && pad_owned(m))m->pad_hold_since=now;
   if(!consume && key!=P_OK && timer_value_page(m)){
    /* Adjust on press; holding repeats. The release is not a menu step. */
-   timer_step(m,key==P_DOWN);m->suppress_release[key]=true;
-   m->timer_repeat_key=(uint8_t)(key+1);m->timer_repeat_at=after(now,P_TIMER_REPEAT_DELAY_MS);
+   timer_step(m,key==P_DOWN,false);m->suppress_release[key]=true;
+   m->timer_repeat_key=(uint8_t)(key+1);m->timer_repeat_steps=0;m->timer_repeat_at=after(now,P_TIMER_REPEAT_DELAY_MS);
   }
  } else if(event==P_LONG) {
-  if(m->pressed[key]&&!m->suppress_release[key]&&key==P_UP&&
-     (m->page==P_ROOM||m->page==P_PEER)&&m->room.ready&&!m->room.failed){
-   m->suppress_release[key]=true;
-   if(m->page==P_PEER||m->focus<=m->room.count)m->room_action=P_ROOM_TALK_START;
-   m->last_input_ms=now;changed(m,false);
-  }
   if(m->pressed[key] && !m->suppress_release[key] && key==P_OK && !pad_owned(m)) {
    /* Navigation always has an explicit return row; no hidden long-press exit. */
    m->suppress_release[key]=true;
   }
  } else {
-  if(key==P_UP&&(m->page==P_ROOM||m->page==P_PEER))m->room_action=P_ROOM_TALK_STOP;
   if(m->timer_repeat_key==key+1)m->timer_repeat_key=0;
   bool act=m->pressed[key] && !m->suppress_release[key];
   m->pressed[key]=false; m->suppress_release[key]=false;

@@ -30,34 +30,31 @@ int main(int argc,char **argv) {
         assert(!installer_make_app_code("A7B2",&qr));
         assert(!installer_make_app_code("00112233H7B2",&qr));
         assert(installer_make_app_code("00112233A7B2",&qr));
+        /* One screen for the mini program and the App: the code, the pairing
+         * suffix and the way back; the bottom key leaves directly. */
         installer_screen_t frame={.theme=theme,.status=I_WAIT,.can_exit=true,.suffix="A7B2",.app_code=&qr};
-        assert(frame.channel==CHANNEL_MENU);
-        save(argv[1],"choose",frame);
-        assert(!installer_key(&frame,INSTALL_KEY_UP));
-        assert(installer_key(&frame,INSTALL_KEY_CONFIRM));
-        assert(!installer_key(&frame,INSTALL_KEY_MIDDLE));
-        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM) && frame.channel==CHANNEL_WECHAT);
         save(argv[1],"wait",frame);
-        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM) && frame.channel==CHANNEL_MENU);
-        installer_key(&frame,INSTALL_KEY_MIDDLE);installer_key(&frame,INSTALL_KEY_CONFIRM);
-        assert(frame.channel==CHANNEL_APP && !frame.phone_connected);
-        save(argv[1],"app-wait",frame);
-        installer_key(&frame,INSTALL_KEY_MIDDLE);assert(frame.focus==0 && !frame.show_app_code);
+        assert(!installer_key(&frame,INSTALL_KEY_UP) && !installer_key(&frame,INSTALL_KEY_MIDDLE) && frame.focus==0);
+        assert(installer_key(&frame,INSTALL_KEY_CONFIRM));
+        /* Connected phone: status panel, back on focus 0 and the App code on 1. */
         frame.status=I_ONLINE;frame.phone_connected=true;
         save(argv[1],"online",frame);
-        installer_key(&frame,INSTALL_KEY_MIDDLE);installer_key(&frame,INSTALL_KEY_CONFIRM);
-        assert(frame.show_app_code);save(argv[1],"qr",frame);
-        installer_key(&frame,INSTALL_KEY_CONFIRM);assert(!frame.show_app_code);
+        installer_key(&frame,INSTALL_KEY_MIDDLE);assert(frame.focus==1);
+        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM) && frame.show_app_code);save(argv[1],"qr",frame);
+        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM) && !frame.show_app_code && frame.focus==1);
+        installer_key(&frame,INSTALL_KEY_UP);assert(frame.focus==0 && installer_key(&frame,INSTALL_KEY_CONFIRM));
         frame.status=I_CONNECTED;frame.focus=0;save(argv[1],"wifi",frame);
         frame.status=I_WIFI_ERROR;save(argv[1],"wifi-failed",frame);
         frame.status=I_INCOMPATIBLE;save(argv[1],"incompatible",frame);
         frame.status=I_TRANSFER;frame.percent=62;frame.can_exit=false;frame.phone_connected=false;
-        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM) && frame.channel==CHANNEL_APP);
+        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM));
         save(argv[1],"progress",frame);
+        /* Without a firmware to return to there is no way back, only the code. */
         frame=(installer_screen_t){.theme=theme,.status=I_WAIT,.can_exit=false,.suffix="A7B2",.app_code=&qr};
-        installer_key(&frame,INSTALL_KEY_UP);assert(frame.focus==1);
-        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM) && frame.channel==CHANNEL_APP);
+        save(argv[1],"no-exit",frame);
+        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM) && !installer_key(&frame,INSTALL_KEY_UP));
         frame.phone_connected=true;frame.status=I_ONLINE;
+        assert(!installer_key(&frame,INSTALL_KEY_CONFIRM));
         installer_key(&frame,INSTALL_KEY_MIDDLE);installer_key(&frame,INSTALL_KEY_CONFIRM);
         assert(frame.show_app_code && installer_make_app_code("8899aabba7b2",&qr));
         save(argv[1],"second",frame);

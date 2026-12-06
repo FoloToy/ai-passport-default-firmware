@@ -13,31 +13,31 @@ void p_battery_init_result(p_battery_t *b, uint64_t now, bool ok) {
     b->ready = ok; b->failures = 0;
     b->next_at = now + (ok ? 0u : P_BATTERY_INIT_MS);
 }
-static void rebase(p_battery_t *b, int mv) {
+static void rebase(p_battery_t *b, uint64_t now, int mv) {
     b->inferred = false; b->rises = b->drops = 0;
-    b->ref_mv = b->peak_mv = mv > 0 ? mv : 0;
-    b->low_soc = b->high_soc = b->soc;
+    b->peak_mv = mv > 0 ? mv : 0;
+    b->low_soc = b->high_soc = b->soc; b->low_at = now;
 }
 static void infer(p_battery_t *b, uint64_t now, int mv) {
     bool settled = b->first_valid_at && now - b->first_valid_at >= P_BATTERY_SETTLE_MS;
     if (b->inferred) {
+        /* Unplugging: the cell sags below its charging peak, or the SOC falls back. */
         if (mv > b->peak_mv) b->peak_mv = mv;
         if (b->soc > b->high_soc) b->high_soc = b->soc;
         b->drops = mv > 0 && mv <= b->peak_mv - P_BATTERY_STEP_MV ? (uint8_t)(b->drops + 1) : 0;
-        if (b->drops >= 2 || (b->soc >= 0 && b->soc <= b->high_soc - P_BATTERY_SOC_RISE)) rebase(b, mv);
+        if (b->drops >= 2 || (b->soc >= 0 && b->soc <= b->high_soc - P_BATTERY_SOC_DROP)) rebase(b, now, mv);
         return;
     }
-    if (mv > 0) {
-        if (!b->ref_mv) b->ref_mv = b->peak_mv = mv;
-        b->rises = mv >= b->ref_mv + P_BATTERY_STEP_MV ? (uint8_t)(b->rises + 1) : 0;
-        /* A slow reference: a long load dip and its recovery never look like a plug-in step. */
-        b->ref_mv += (mv - b->ref_mv) / 16;
-    }
-    if (b->soc >= 0 && (b->low_soc < 0 || b->soc < b->low_soc)) b->low_soc = b->soc;
-    bool rising = settled && b->soc >= 0 && b->low_soc >= 0 && b->soc >= b->low_soc + P_BATTERY_SOC_RISE;
-    if (b->rises >= 2 || rising) {
+    if (b->soc >= 0 && (b->low_soc < 0 || b->soc < b->low_soc)) { b->low_soc = b->soc; b->low_at = now; }
+    /* Charging is a climb that keeps going: well above a minimum that has itself
+     * stood for minutes, on two readings in a row. A gauge that re-estimates
+     * upward once after a heavy load stops does not meet all three. */
+    bool rising = settled && b->soc >= 0 && b->low_soc >= 0 &&
+                  b->soc >= b->low_soc + P_BATTERY_SOC_RISE && now - b->low_at >= P_BATTERY_LOW_HOLD_MS;
+    b->rises = rising ? (uint8_t)(b->rises + 1) : 0;
+    if (b->rises >= 2) {
         b->inferred = true; b->rises = b->drops = 0;
-        b->peak_mv = mv > 0 ? mv : b->ref_mv; b->high_soc = b->soc;
+        b->peak_mv = mv > 0 ? mv : 0; b->high_soc = b->soc;
     }
 }
 bool p_battery_sample(p_battery_t *b, uint64_t now, int soc, int mv, bool usb) {
@@ -52,7 +52,7 @@ bool p_battery_sample(p_battery_t *b, uint64_t now, int soc, int mv, bool usb) {
         /* A gauge that stopped answering (e.g. after its own reset) is re-attached. */
         b->ready = false; b->failures = 0;
     }
-    if (b->usb && !usb) rebase(b, mv);
+    if (b->usb && !usb) rebase(b, now, mv);
     b->usb = usb;
     if (valid || mv > 0) infer(b, now, mv);
     b->next_at = now + (!b->ready ? P_BATTERY_INIT_MS : b->soc < 0 ? P_BATTERY_PROBE_MS : P_BATTERY_READ_MS);

@@ -2,7 +2,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "passport_room_view.h"
 #include "passport_pad.h"
 #include "passport_answers.h"
 #include "passport_cue.h"
@@ -16,13 +15,13 @@
 #define P_PAD_EXIT_MS 3000u
 
 typedef enum { P_HOME, P_FORTUNE, P_WORDS, P_WORD_CARD, P_WORD_STATS,
- P_TIMER, P_TIMER_RESET, P_ALARM, P_CONTROLLER, P_MORE, P_VIDEO, P_GUIDE,
- P_SETTINGS, P_ABOUT, P_NOTICES, P_ROOM, P_PEER, P_DUEL, P_BOOT,
+ P_TIMER, P_TIMER_RESET, P_ALARM, P_CONTROLLER, P_MORE, P_TUTORIAL,
+ P_SETTINGS, P_ABOUT, P_NOTICES, P_BOOT,
  P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_CARD,P_ALBUM,P_CARD_CONNECT,P_THEMES,P_INSTALLER,P_PAD_PLAY,P_UPDATE } p_page_t;
 typedef enum {P_THEME_CYBER,P_THEME_GREEN,P_THEME_PINK,P_THEME_COUNT} p_theme_t;
 typedef enum { P_UP, P_DOWN, P_OK } p_key_t;
 /* Physical order, NOT old BSP spelling: idx0/low ADC=TOP, idx1=physicalMIDDLE,
- * idx2=physicalBOTTOM. Preserve P_UP/P_DOWN/P_OK values for room controller. */
+ * idx2=physicalBOTTOM. P_UP/P_DOWN/P_OK keep their values for the pad protocol. */
 #define P_TOP P_UP
 #define P_MIDDLE P_DOWN
 #define P_BOTTOM P_OK
@@ -42,7 +41,8 @@ typedef struct {
  float pad_roll,pad_pitch;
  bool pad_axes_valid;
  p_pad_view_t pad;
- bool installer_failed;
+ /* Changing to another firmware replaces this one, so it asks once first. */
+ bool installer_failed,installer_confirmed;
  bool card_connection_dialog,card_connection_notified;
  /* Legacy study metadata is retained only for v1/v2/v3 save migration.
   * No word catalog, pronunciation asset or study page is a v0.4 product route. */
@@ -56,6 +56,7 @@ typedef struct {
  uint16_t focus_minutes,break_minutes; /* saved preferences1..120 /1..60 */
  uint16_t timer_draft_focus_minutes,timer_draft_break_minutes,timer_edit_original;
  uint8_t timer_repeat_key; /* key+1 held on a duration page; 0 when none */
+ uint8_t timer_repeat_steps; /* one-minute repeats so far; larger steps follow */
  uint64_t timer_repeat_at;
  uint32_t timer_cycle_ms; /* current round snapshot; setting changes apply NEXT round */
  uint32_t remaining_ms, completed;
@@ -67,6 +68,9 @@ typedef struct {
  bool tutorial_seen;
  uint64_t unsupported_home_at;
  p_sensor_status_t sensor;
+ /* No QMI8658A answered at boot: a standard Passport running this firmware.
+  * Shake and controller explain they need the Motion edition; nothing polls the IMU. */
+ bool standard_hw;
  /* Pomodoro face-down: screen-down starts the next round and blanks the panel,
   * turning it over wakes it. Armed only after the screen has been seen up. */
  bool face_seen,face_is_down,face_down,face_armed;
@@ -79,9 +83,6 @@ typedef struct {
  bool display_off, display_dim, suppress_release[3], pressed[3];
  bool dirty, storage_error, audio_error;
  uint32_t revision;
- p_room_view_t room;
- p_room_action_t room_action;
- uint8_t duel_game; /* p_duel_game_t chosen on the peer page for P_ROOM_CHALLENGE */
  uint32_t legacy_best; /* Preserve bytes 40..43 of older saves on upgrade. */
  bool boot_visible, boot_sound_pending;
  uint64_t boot_started_ms;
@@ -92,6 +93,8 @@ void p_init(p_model_t *m, uint16_t word_count, uint32_t catalog_id, uint16_t ans
 /* Cold boot is opt-in after loading settings. Clock/audio begin at first frame. */
 void p_boot_begin(p_model_t *m);
 void p_boot_visible(p_model_t *m, uint64_t now);
+/* Boot-time probe result; false marks a standard (no IMU) device. */
+void p_model_hardware(p_model_t *m, bool motion);
 bool p_key_from_bsp_index(unsigned index,p_key_t *out);
 bool p_key_from_adc_mv(int millivolts,p_key_t *out);
 void p_model_pad_view(p_model_t *m, const p_pad_view_t *view);
@@ -101,6 +104,8 @@ void p_model_shake(p_model_t *m,unsigned active_ms,uint32_t random,uint64_t now)
 #define P_FACE_ARM_MS 250u
 #define P_TIMER_REPEAT_DELAY_MS 450u
 #define P_TIMER_REPEAT_MS 140u
+/* A held key moves one minute at a time for this many repeats, then by five. */
+#define P_TIMER_FINE_REPEATS 6u
 /* Timer/alarm pages only; `down` is a gravity reading with the screen to the table. */
 void p_model_face(p_model_t *m,bool down,uint64_t now);
 /* UI-only BLE connection notification; never changes the mini-program protocol. */

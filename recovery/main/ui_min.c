@@ -95,10 +95,8 @@ void ui_min_show(installer_status_t status,unsigned percent,bool can_exit,bool c
     if(screen.status!=status || screen.percent!=percent || screen.can_exit!=can_exit || screen.phone_connected!=connected){
         screen.status=status; screen.percent=percent; screen.can_exit=can_exit;
         if(screen.phone_connected!=connected || status==I_TRANSFER || status==I_PREPARING || status==I_DONE){
-            screen.show_app_code=false;
-            if(screen.channel!=CHANNEL_MENU)screen.focus=0;
+            screen.show_app_code=false;screen.focus=0;
         }
-        if(screen.channel==CHANNEL_MENU && !can_exit && screen.focus==2)screen.focus=0;
         screen.phone_connected=connected;
         rev++;
     }

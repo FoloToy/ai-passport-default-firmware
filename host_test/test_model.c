@@ -17,26 +17,31 @@ static void navigation_and_long_release(void) {
  assert(m.volume_index==5 && m.brightness_index==1 && p_menu_count(&m)==6);
  tap(&m,P_UP); assert(m.focus==5); tap(&m,P_DOWN); assert(m.focus==0);
  p_input(&m,P_OK,P_RELEASE,now,0); assert(m.page==P_HOME);
- choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==7);
- choose(&m,1); assert(m.page==P_GUIDE && p_menu_count(&m)==1);
+ /* The home tutorial is one QR page; a long press there is not a hidden exit. */
+ choose(&m,3); assert(m.page==P_TUTORIAL && p_menu_count(&m)==1);
  p_input(&m,P_OK,P_PRESS,now,0); p_input(&m,P_OK,P_LONG,now+900,0);
- assert(m.page==P_GUIDE); p_input(&m,P_OK,P_RELEASE,now+950,0);
- assert(m.page==P_GUIDE); now+=1000;choose(&m,0);assert(m.page==P_MORE&&m.focus==1);
- choose(&m,2); assert(m.page==P_SETTINGS && p_menu_count(&m)==4);
+ assert(m.page==P_TUTORIAL); p_input(&m,P_OK,P_RELEASE,now+950,0);
+ assert(m.page==P_TUTORIAL); now+=1000;choose(&m,0);assert(m.page==P_HOME&&m.focus==3);
+ choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==5);
+ choose(&m,0); assert(m.page==P_SETTINGS && p_menu_count(&m)==4);
  choose(&m,0); assert(m.volume_index==4 && m.dirty);
  choose(&m,0); assert(m.volume_index==0);
  choose(&m,1); assert(m.brightness_index==2);
  choose(&m,2); assert(m.test_chime_pending);
- choose(&m,3); assert(m.page==P_MORE&&m.focus==2);
- choose(&m,3); assert(m.page==P_THEMES && p_menu_count(&m)==4);
+ choose(&m,3); assert(m.page==P_MORE&&m.focus==0);
+ choose(&m,1); assert(m.page==P_THEMES && p_menu_count(&m)==4);
  choose(&m,1); assert(m.page==P_THEMES && m.theme==P_THEME_GREEN);
  choose(&m,2); assert(m.page==P_THEMES && m.theme==P_THEME_PINK);
- choose(&m,3); assert(m.page==P_MORE&&m.focus==3);
- choose(&m,0); assert(m.page==P_VIDEO && p_menu_count(&m)==1);
- choose(&m,0); assert(m.page==P_MORE&&m.focus==0); choose(&m,4); assert(m.page==P_INSTALLER);
- m.installer_failed=true;choose(&m,0);assert(!m.installer_failed);p_back(&m,now);assert(m.page==P_MORE&&m.focus==4);
- choose(&m,5);assert(m.page==P_UPDATE);p_back(&m,now);assert(m.page==P_MORE&&m.focus==5);
- choose(&m,6); assert(m.page==P_HOME && m.focus==5);
+ choose(&m,3); assert(m.page==P_MORE&&m.focus==1);
+ /* Changing firmware asks once: confirm or go back, then only the way back. */
+ choose(&m,2); assert(m.page==P_INSTALLER && !m.installer_confirmed && m.focus==0 && p_menu_count(&m)==2);
+ choose(&m,1); assert(m.page==P_MORE && m.focus==2 && !m.installer_confirmed);
+ choose(&m,2); choose(&m,0); assert(m.page==P_INSTALLER && m.installer_confirmed && p_menu_count(&m)==1);
+ m.installer_failed=true;assert(p_menu_count(&m)==2);choose(&m,0);assert(!m.installer_failed && m.installer_confirmed);
+ p_back(&m,now);assert(m.page==P_MORE&&m.focus==2);
+ choose(&m,2);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
+ choose(&m,3);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==3);
+ choose(&m,4); assert(m.page==P_HOME && m.focus==5);
  choose(&m,4); assert(m.page==P_PAD_PLAY && p_menu_count(&m)==1);
  choose(&m,0); assert(m.page==P_HOME && m.focus==4);
 }
@@ -65,7 +70,8 @@ static void fortune_onboarding(void) {
  assert(p_save_decode(&next,buf,len,0,NULL)&&next.tutorial_seen);p_boot_begin(&next);p_boot_visible(&next,100);p_tick(&next,3400);assert(next.page==P_HOME);
 }
 
-static void standard_onboarding_home(void) {
+/* A Motion board whose sensor does not answer on first boot still reaches home. */
+static void silent_sensor_onboarding_home(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);
  assert(m.page==P_FORTUNE && m.fortune.tutorial);
  m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==0);now=3410;p_tick(&m,now);tap(&m,P_BOTTOM);
@@ -73,8 +79,26 @@ static void standard_onboarding_home(void) {
  assert(m.page==P_HOME && m.tutorial_seen);
  choose(&m,0);assert(!m.fortune.tutorial);choose(&m,0);assert(m.page==P_HOME);
  choose(&m,4);m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==1);choose(&m,0);assert(m.page==P_HOME);
- m.page=P_DUEL;m.room.phase=DUEL_RULES;m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==1);choose(&m,0);
- assert(m.page==P_ROOM && m.room_action==P_ROOM_CANCEL);
+}
+
+/* A standard Passport (no QMI8658A) running this firmware: no shake onboarding,
+ * a skippable logo, and Motion-only pages that never wait for a sensor. */
+static void standard_board(void) {
+ p_model_t m;p_init(&m,0,0,384,0);p_model_hardware(&m,false);assert(m.standard_hw&&m.sensor==P_SENSOR_MISSING);
+ p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);now=3410;
+ assert(m.page==P_HOME&&!m.tutorial_seen&&p_menu_count(&m)==6);
+ choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial&&m.sensor==P_SENSOR_MISSING&&p_menu_count(&m)==1);
+ p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn&&!m.fortune.progress_ms);
+ p_tick(&m,now+10000);now+=10000;assert(m.page==P_FORTUNE);
+ choose(&m,0);assert(m.page==P_HOME&&m.focus==0);
+ choose(&m,4);assert(m.page==P_PAD_PLAY&&m.sensor==P_SENSOR_MISSING&&p_menu_count(&m)==1);
+ choose(&m,0);assert(m.page==P_HOME&&m.focus==4);
+ choose(&m,2);assert(m.page==P_TIMER&&m.sensor==P_SENSOR_MISSING);
+ p_model_t s;p_init(&s,0,0,384,0);p_model_hardware(&s,false);p_boot_begin(&s);p_boot_visible(&s,0);
+ now=500;tap(&s,P_BOTTOM);assert(s.page==P_HOME);
+ p_model_t mo;p_init(&mo,0,0,384,0);p_model_hardware(&mo,true);assert(!mo.standard_hw);
+ p_boot_begin(&mo);p_boot_visible(&mo,0);now=500;tap(&mo,P_BOTTOM);assert(mo.page==P_BOOT);
+ p_tick(&mo,3400);assert(mo.page==P_FORTUNE&&mo.fortune.tutorial&&mo.sensor==P_SENSOR_STARTING);
 }
 
 /* First boot finishes its logo even when a wake key is held. */
@@ -221,11 +245,12 @@ static void physical_mapping_and_editable_timer(void) {
  assert(!p_key_from_adc_mv(1900,&key)&&!p_key_from_adc_mv(-1,&key));
  p_model_t m;init(&m,3);assert(m.focus_minutes==25&&m.break_minutes==5);choose(&m,2);choose(&m,2);
  assert(m.page==P_TIMER_SETTINGS&&p_menu_count(&m)==3);choose(&m,0);assert(m.page==P_TIMER_FOCUS&&p_menu_count(&m)==1);
- /* Middle raises and top lowers on press, never moving a focus; 5-minute snaps. */
- tap(&m,P_MIDDLE);assert(m.timer_draft_focus_minutes==30&&m.page==P_TIMER_FOCUS);
- tap(&m,P_MIDDLE);tap(&m,P_TOP);tap(&m,P_TOP);assert(m.timer_draft_focus_minutes==25);
+ /* Middle raises and top lowers one minute per press, never moving a focus. */
+ tap(&m,P_MIDDLE);assert(m.timer_draft_focus_minutes==26&&m.page==P_TIMER_FOCUS);
+ tap(&m,P_MIDDLE);tap(&m,P_TOP);tap(&m,P_TOP);tap(&m,P_TOP);assert(m.timer_draft_focus_minutes==24);
  /* One bottom press saves: the idle timer shows the new length at once. */
- tap(&m,P_MIDDLE);tap(&m,P_BOTTOM);
+ for(unsigned i=0;i<6;i++)tap(&m,P_MIDDLE);
+ tap(&m,P_BOTTOM);
  assert(m.page==P_TIMER_SETTINGS&&m.focus==0&&m.focus_minutes==30&&m.remaining_ms==1800000&&m.dirty);
  choose(&m,1);assert(m.page==P_TIMER_BREAK);
  for(unsigned i=0;i<6;i++)tap(&m,P_TOP);assert(m.timer_draft_break_minutes==1);
@@ -234,19 +259,27 @@ static void physical_mapping_and_editable_timer(void) {
  choose(&m,2);assert(m.page==P_TIMER&&m.focus==2);
  /* A started round keeps its length; the change applies next round. */
  choose(&m,0);uint64_t deadline=m.deadline_ms;choose(&m,2);choose(&m,0);tap(&m,P_TOP);tap(&m,P_BOTTOM);
- assert(m.focus_minutes==25&&m.deadline_ms==deadline&&m.timer_cycle_ms==1800000&&m.timer_state==P_TIMER_RUNNING);
- /* Holding repeats after a short delay and stops on release; values in between snap. */
+ assert(m.focus_minutes==29&&m.deadline_ms==deadline&&m.timer_cycle_ms==1800000&&m.timer_state==P_TIMER_RUNNING);
+ /* A held key repeats after a short delay: one minute at a time first, then
+  * snapping by five, so a long hold is quick and a short press stays exact. */
  choose(&m,0);m.timer_draft_focus_minutes=7;
- p_input(&m,P_MIDDLE,P_PRESS,now,0);assert(m.timer_draft_focus_minutes==10);
- p_tick(&m,now+P_TIMER_REPEAT_DELAY_MS-1);assert(m.timer_draft_focus_minutes==10);
- p_tick(&m,now+P_TIMER_REPEAT_DELAY_MS);assert(m.timer_draft_focus_minutes==15);
- p_tick(&m,now+P_TIMER_REPEAT_DELAY_MS+P_TIMER_REPEAT_MS);assert(m.timer_draft_focus_minutes==20);
- p_input(&m,P_MIDDLE,P_RELEASE,now+P_TIMER_REPEAT_DELAY_MS+P_TIMER_REPEAT_MS+1,0);
- assert(m.page==P_TIMER_FOCUS&&!m.timer_repeat_key);now+=2000;
+ p_input(&m,P_MIDDLE,P_PRESS,now,0);assert(m.timer_draft_focus_minutes==8);
+ uint64_t at=now+P_TIMER_REPEAT_DELAY_MS;
+ p_tick(&m,at-1);assert(m.timer_draft_focus_minutes==8);
+ for(unsigned i=0;i<P_TIMER_FINE_REPEATS;i++){p_tick(&m,at);at+=P_TIMER_REPEAT_MS;}
+ assert(m.timer_draft_focus_minutes==8+P_TIMER_FINE_REPEATS);
+ p_tick(&m,at);assert(m.timer_draft_focus_minutes==15);at+=P_TIMER_REPEAT_MS;
+ p_tick(&m,at);assert(m.timer_draft_focus_minutes==20);
+ p_input(&m,P_MIDDLE,P_RELEASE,at+1,0);
+ assert(m.page==P_TIMER_FOCUS&&!m.timer_repeat_key);now=at+2000;
  p_tick(&m,now);assert(m.timer_draft_focus_minutes==20);
- m.timer_draft_focus_minutes=7;tap(&m,P_TOP);assert(m.timer_draft_focus_minutes==5);
+ /* The reported case: nine minutes is two presses down from eleven. */
+ m.timer_draft_focus_minutes=11;tap(&m,P_TOP);tap(&m,P_TOP);assert(m.timer_draft_focus_minutes==9);
+ /* Every hold starts at one minute again. */
+ p_input(&m,P_TOP,P_PRESS,now,0);p_tick(&m,now+P_TIMER_REPEAT_DELAY_MS);assert(m.timer_draft_focus_minutes==7);
+ p_input(&m,P_TOP,P_RELEASE,now+P_TIMER_REPEAT_DELAY_MS+1,0);now+=1000;
  /* Generic back abandons the draft. */
- p_back(&m,now);assert(m.page==P_TIMER_SETTINGS&&m.focus==0&&m.focus_minutes==25&&m.timer_draft_focus_minutes==25);
+ p_back(&m,now);assert(m.page==P_TIMER_SETTINGS&&m.focus==0&&m.focus_minutes==29&&m.timer_draft_focus_minutes==29);
  choose(&m,1);p_back(&m,now);assert(m.page==P_TIMER_SETTINGS&&m.focus==1&&m.break_minutes==2);
  assert(m.deadline_ms==deadline);
 }
@@ -261,10 +294,10 @@ static void card_album_navigation(void) {
 static void complete_answer_catalog_and_timer_bounds(void) {
  p_model_t m;now=100;p_init(&m,0,0,384,now);assert(m.fortune.count==384);
  choose(&m,2);choose(&m,2);choose(&m,0);
- for(unsigned i=0;i<30;i++)tap(&m,P_MIDDLE);assert(m.timer_draft_focus_minutes==120);
- for(unsigned i=0;i<40;i++)tap(&m,P_TOP);assert(m.timer_draft_focus_minutes==1);
+ for(unsigned i=0;i<100;i++)tap(&m,P_MIDDLE);assert(m.timer_draft_focus_minutes==120);
+ for(unsigned i=0;i<130;i++)tap(&m,P_TOP);assert(m.timer_draft_focus_minutes==1);
  p_back(&m,now);assert(m.timer_draft_focus_minutes==25&&m.focus_minutes==25);choose(&m,1);
- for(unsigned i=0;i<20;i++)tap(&m,P_MIDDLE);assert(m.timer_draft_break_minutes==60);
+ for(unsigned i=0;i<70;i++)tap(&m,P_MIDDLE);assert(m.timer_draft_break_minutes==60);
  p_back(&m,now);choose(&m,2);assert(m.page==P_TIMER&&m.focus_minutes==25&&m.break_minutes==5);
 }
 /* Screen-down Pomodoro: deliberate hold, bump tolerance, and no auto-restart
@@ -317,7 +350,7 @@ static void timer_face_down(void) {
 }
 
 int main(void) {
- complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); fortune_onboarding();standard_onboarding_home();
+ complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); fortune_onboarding();silent_sensor_onboarding_home();standard_board();
  timer_background_pause_alarm(); sleep_wake_and_large_time(); alarm_during_held_press();
  boot_first_frame_and_skip();controller_navigation_and_keys();controller_linked_zone();timer_face_down();
  puts("model: 14 behavioral groups passed"); return 0;

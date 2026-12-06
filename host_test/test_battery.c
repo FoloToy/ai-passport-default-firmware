@@ -28,25 +28,33 @@ static void infers_charging(void) {
     uint64_t t = 0;
     for (int i = 0; i < 20; i++) t = step(&b, t, 60, 3850, false);
     assert(!p_battery_charging(&b));
-    /* A load dip and its recovery stay below the step threshold. */
-    for (int i = 0; i < 40; i++) t = step(&b, t, 60, 3800, false);
-    for (int i = 0; i < 5; i++) t = step(&b, t, 60, 3850, false);
+    /* The reported false bolt: a long load (backlight, speaker) then rest. The
+     * cell voltage rebounds by well over 70 mV, which is never charging. */
+    for (int i = 0; i < 40; i++) t = step(&b, t, 60, 3720, false);
+    for (int i = 0; i < 40; i++) t = step(&b, t, 60, 3880 + (i % 3) * 20, false);
     assert(!p_battery_charging(&b));
-    /* One sample above the step is noise; two consecutive ones are a charger. */
-    t = step(&b, t, 60, 3940, false); assert(!p_battery_charging(&b));
-    t = step(&b, t, 60, 3850, false);
-    t = step(&b, t, 60, 3940, false); t = step(&b, t, 60, 3945, false);
-    assert(p_battery_charging(&b));
-    for (int i = 0; i < 30; i++) t = step(&b, t, 61, 3960 + i, false);
+    /* The gauge re-estimating upward after the load does not count either:
+     * +2 is under the threshold, and a jump right after a new minimum is too soon. */
+    t = step(&b, t, 59, 3850, false);
+    for (int i = 0; i < 10; i++) t = step(&b, t, 61, 3860, false);
+    assert(!p_battery_charging(&b));
+    for (int i = 0; i < 3; i++) t = step(&b, t, 62, 3870, false);
+    assert(!p_battery_charging(&b));
+    /* A real charger keeps climbing; once the minimum has stood for two minutes,
+     * two readings 3 points above it show the bolt. */
+    while (t - b.low_at < P_BATTERY_LOW_HOLD_MS) t = step(&b, t, 62, 3880, false);
+    t = step(&b, t, 63, 3950, false); assert(!p_battery_charging(&b));
+    t = step(&b, t, 63, 3955, false); assert(p_battery_charging(&b));
+    for (int i = 0; i < 30; i++) t = step(&b, t, 64, 3960 + i, false);
     assert(p_battery_charging(&b));
     /* Unplugging drops the cell voltage below the charging peak. */
-    t = step(&b, t, 61, 3880, false); assert(p_battery_charging(&b));
-    t = step(&b, t, 61, 3875, false); assert(!p_battery_charging(&b));
-    /* A rising SOC is enough, after the gauge has settled. */
-    for (int i = 0; i < 20; i++) t = step(&b, t, 61, 3875, false);
-    t = step(&b, t, 62, 3880, false); assert(!p_battery_charging(&b));
-    t = step(&b, t, 63, 3885, false); assert(p_battery_charging(&b));
-    t = step(&b, t, 61, 3880, false); assert(!p_battery_charging(&b));
+    t = step(&b, t, 64, 3910, false); assert(p_battery_charging(&b));
+    t = step(&b, t, 64, 3905, false); assert(!p_battery_charging(&b));
+    /* ... and so does an SOC that falls back by two points. */
+    for (int i = 0; i < 70; i++) t = step(&b, t, 64, 3905, false);
+    t = step(&b, t, 67, 3990, false); t = step(&b, t, 67, 3995, false);
+    assert(p_battery_charging(&b));
+    t = step(&b, t, 65, 3995, false); assert(!p_battery_charging(&b));
 }
 static void usb_host_is_charging(void) {
     p_battery_t b; p_battery_init(&b, 0); p_battery_init_result(&b, 0, true);

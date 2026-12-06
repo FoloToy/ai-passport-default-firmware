@@ -1,6 +1,7 @@
 {
   "source_sha256": "c7319e14805394c708fa9286f4250d7120b47fcfcf8c7607a18e3416a0041ba0",
-  "qr_payload": "https://ai-passport.folotoy.cn/guides/folotoy-v2/",
+  "qr_payload": "https://ai-passport.folotoy.cn/guides/p20/getting-started/",
+  "qr_payload_standard": "https://ai-passport.folotoy.cn/guides/getting-started/",
   "images": {
     "book_112": {
       "width": 112,
@@ -150,9 +151,17 @@
       "width": 180,
       "height": 180,
       "bytes": 4148,
-      "sha256": "a2bda8c43d5720532570418026174d14306a8675c79f540d61fd68736f5250d5",
+      "sha256": "7af21eb5ccde139aea5cd33657d7f95eaa9ece33e499c0b9515aaab278ac5e11",
       "format": "I1",
-      "decoded_rgb565_sha256": "3e40c37fbfa93cdcecd9a942e2cdb88f93abca09ce6589b881de883b9b014f74"
+      "decoded_rgb565_sha256": "15272e66adcf17d5c175eaa4c7856935b6576e88049250fd0e1d838ec88d57d6"
+    },
+    "guide_qr_standard": {
+      "width": 180,
+      "height": 180,
+      "bytes": 4148,
+      "sha256": "85205642991919cf2539e4d192156510858ee6f4e830389ff4e254f851f4beff",
+      "format": "I1",
+      "decoded_rgb565_sha256": "f0105d78c121ee615bbb9b85e7950d86766dbee9284c1a5810414a093c797072"
     }
   }
 }

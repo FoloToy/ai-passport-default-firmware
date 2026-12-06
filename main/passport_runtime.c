@@ -1,10 +1,8 @@
-/* Main-task orchestration. Tests compiled against empty stubs first failed the
- * real model mic intent/start boundary; no device acceptance is implied. */
+/* Main-task orchestration: the card BLE service and the motion pad BLE service
+ * share the radio, so one is fully stopped before the other starts. */
 #include "passport_runtime.h"
 #include "passport_audio.h"
-#include "passport_radio.h"
 #include "passport_pad_ble.h"
-#include "passport_room_app.h"
 #include <string.h>
 
 static bool card_page(p_page_t page){return page==P_CARD||page==P_CARD_CONNECT||page==P_ALBUM;}
@@ -31,11 +29,9 @@ static bool update_pad(p_runtime_t *r,uint64_t now){
  p_model_t *m=r->model;
  if(!r->pad_active){
   if(now<r->pad_retry || !close_pad(r,now,false))return false;
-  if(p_radio_stop()){
-   r->pad_attempted=true;
-   r->pad_active=p_pad_ble_start();
-   r->pad_started_at=now;
-  }
+  r->pad_attempted=true;
+  r->pad_active=p_pad_ble_start();
+  r->pad_started_at=now;
   if(!r->pad_active){
    p_model_pad_view(m,&(p_pad_view_t){.failed=true});
    r->pad_retry=later(now,1500);
@@ -80,20 +76,14 @@ bool p_runtime_update(p_runtime_t*r,uint64_t now){
  if(!wanted){
   p_card_connection_state(m,false);
   clear_frames(r);r->auto_photo_generation=0;
-  if(!close_card(r,now,false)){
-   /* A partial BLE teardown must never race a new ESP-NOW owner. */
-   if(m->page==P_ROOM&&(m->room.ready||!m->room.failed)){m->room.ready=false;m->room.failed=true;m->revision++;}
-   return false;
-  }
-  p_room_update(m,now);
+  /* A partial card teardown must never race the pad service for the radio. */
+  if(!close_card(r,now,false))return false;
   if(!want_pad){r->pad_retry=0;return false;}
   return update_pad(r,now);
  }
  if(r->sleeping)return false;
  if(r->card_stop_pending&&!close_card(r,now,false))return false;
  if(!r->card_active&&now>=r->retry_at){
-  p_room_update(m,now); /* Exit room membership and its audio intent first. */
-  if(!p_radio_stop()){r->card_failed=true;r->retry_at=later(now,1000);return false;}
   r->card_attempted=true;
   if(!r->card_initialized){
    if(!p_card_init()){r->card_failed=true;r->retry_at=later(now,2000);return false;}
@@ -126,12 +116,11 @@ bool p_runtime_update(p_runtime_t*r,uint64_t now){
 void p_runtime_input(p_runtime_t*r,p_key_t key,p_event_t event,uint64_t now,uint32_t random){
  r->now=now;
  p_input(r->model,key,event,now,random);
- p_room_action(r->model,now);(void)p_runtime_update(r,now);
+ (void)p_runtime_update(r,now);
 }
 void p_runtime_overflow(p_runtime_t*r,uint64_t now){
  r->now=now;
  p_model_t*m=r->model;
- p_room_halt_talk(now);
  memset(m->pressed,0,sizeof m->pressed);memset(m->suppress_release,0,sizeof m->suppress_release);
  m->pad_key_plus_one=0;m->pad_hold_since=0;m->pad_exit_hint=false;
 }
@@ -163,10 +152,10 @@ bool p_runtime_stop(void*context){
  p_runtime_t*r=context;r->sleeping=true;p_runtime_overflow(r,r->now);clear_frames(r);
  bool pad=close_pad(r,r->now,true);
  if(pad)p_model_pad_view(r->model,&(p_pad_view_t){0});
- bool card=close_card(r,r->now,true);bool room=p_room_stop(NULL);return card&&room&&pad;
+ bool card=close_card(r,r->now,true);bool audio=p_audio_pause();return card&&audio&&pad;
 }
 void p_runtime_resume(void*context){
- p_runtime_t*r=context;p_room_resume(NULL);r->sleeping=false;r->card_active=false;r->card_failed=false;
+ p_runtime_t*r=context;p_audio_resume();r->sleeping=false;r->card_active=false;r->card_failed=false;
  r->retry_at=r->pad_retry=0;clear_frames(r);r->wanted_card=false;
 }
 bool p_runtime_idle(void*context){

@@ -8,9 +8,9 @@
 
 ## 手机安装入口
 
-选择「微信小程序安装」后可扫官网发布的 AI Passport 小程序码，打开后在「设备」连接屏幕上对应的这台设备。选择「手机 APP 安装」后，直接在 App 的「设备」页连接同一尾号。已连上的手机沿用当前配网和玩法安装流程。[官网小程序码](https://ai-passport.folotoy.cn/assets/guides/wireless-install/mini-program-code.webp)
+默认菜单先显示一页确认：新玩法会完全覆盖现在的全部功能，想换回来需再用 APP/小程序安装「默认固件」。确认后进入安装器。小程序和 App 共用一屏：标题提示会完全覆盖当前玩法，下面是官网发布的 AI Passport 小程序码，并写明「微信扫码，或打开 App」「在「设备」选尾号 XXXX」。两种方式都在「设备」页连接同一尾号，之后沿用当前配网和玩法安装流程。从菜单进入时按下键返回；从开机键入口进入时不显示返回。[官网小程序码](https://ai-passport.folotoy.cn/assets/guides/wireless-install/mini-program-code.webp)
 
-App 模式与手机连接后，用户可主动显示本机的安装码。该码为 `https://ai-passport.folotoy.cn/tools/web-flasher/#install=<12位小写十六进制设备编号>`，编号取自协议 4 的 SN。手机安装页的可选「扫一扫安装」核对已经连接的设备，联网后进入玩法选择。不同设备的码不会切换连接。普通安装全程可以手动完成。[Android #1](https://github.com/FoloToy/ai-passport-android/issues/1) · [iOS #6](https://github.com/FoloToy/ai-passport-ios/issues/6)
+手机连上后，用户可主动显示本机的 App 安装码。该码为 `https://ai-passport.folotoy.cn/tools/web-flasher/#install=<12位小写十六进制设备编号>`，编号取自协议 4 的 SN。手机安装页的可选「扫一扫安装」核对已经连接的设备，联网后进入玩法选择。不同设备的码不会切换连接。普通安装全程可以手动完成。蓝牙协议不变，小程序和 App 无需改动。[Android #1](https://github.com/FoloToy/ai-passport-android/issues/1) · [iOS #6](https://github.com/FoloToy/ai-passport-ios/issues/6)
 
 App 安装码由 Project Nayuki 的 C 语言 QR Code generator v1.8.0 生成，授权见 `components/installer_qr/LICENSE`。[上游固定版本](https://github.com/nayuki/QR-Code-generator/tree/720f62bddb7226106071d4728c292cb1df519ceb)
 

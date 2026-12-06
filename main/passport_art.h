@@ -19,3 +19,4 @@ extern const lv_image_dsc_t p_art_rps_112;
 extern const lv_image_dsc_t p_art_rps_36;
 extern const lv_image_dsc_t p_art_rps_64;
 extern const lv_image_dsc_t p_art_guide_qr;
+extern const lv_image_dsc_t p_art_guide_qr_standard;

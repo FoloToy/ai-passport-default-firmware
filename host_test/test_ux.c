@@ -20,11 +20,11 @@ static void photo_first_gesture_only_reveals_return(void){
 }
 static void themes_apply_and_return_without_about(void){
  p_model_t m;p_init(&m,0,0,384,0);assert(m.theme==P_THEME_CYBER);
- m.page=P_MORE;m.focus=3;tap(&m,P_BOTTOM,10);assert(m.page==P_THEMES&&p_menu_count(&m)==4);
+ m.page=P_MORE;m.focus=1;tap(&m,P_BOTTOM,10);assert(m.page==P_THEMES&&p_menu_count(&m)==4);
  for(unsigned theme=0;theme<P_THEME_COUNT;theme++){
   m.focus=(uint8_t)theme;m.dirty=false;tap(&m,P_BOTTOM,20+theme*10);
   assert(m.theme==theme&&m.page==P_THEMES&&m.dirty);
  }
- m.focus=3;tap(&m,P_BOTTOM,80);assert(m.page==P_MORE&&m.focus==3);
+ m.focus=3;tap(&m,P_BOTTOM,80);assert(m.page==P_MORE&&m.focus==1);
 }
 int main(void){photo_first_gesture_only_reveals_return();themes_apply_and_return_without_about();puts("ux: album gestures and theme navigation passed");}
