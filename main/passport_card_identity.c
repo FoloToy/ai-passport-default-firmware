@@ -81,7 +81,7 @@ static void binding_link(char *out,size_t cap,const char *sn,const char *key) {
   out[0]=0;
   if (!*key) return;
   char prefix[80];
-  int count=snprintf(prefix,sizeof prefix,"https://ai-passport.folotoy.cn/ai-passport/?s=%s&k=",sn);
+  int count=snprintf(prefix,sizeof prefix,"https://ai-passport.folotoy.com/ai-passport/?s=%s&k=",sn);
   if (count<0 || (size_t)count>=sizeof prefix || (size_t)count>=cap) return;
   size_t n=(size_t)count;
   memcpy(out,prefix,n);

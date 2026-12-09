@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "passport_pad.h"
+#include "passport_maze.h"
 #include "passport_answers.h"
 #include "passport_cue.h"
 
@@ -17,8 +18,13 @@
 typedef enum { P_HOME, P_FORTUNE, P_WORDS, P_WORD_CARD, P_WORD_STATS,
  P_TIMER, P_TIMER_RESET, P_ALARM, P_CONTROLLER, P_MORE, P_TUTORIAL,
  P_SETTINGS, P_ABOUT, P_NOTICES, P_BOOT,
- P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_CARD,P_ALBUM,P_CARD_CONNECT,P_THEMES,P_INSTALLER,P_PAD_PLAY,P_UPDATE } p_page_t;
+ P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_CARD,P_ALBUM,P_CARD_CONNECT,P_THEMES,P_INSTALLER,P_PAD_PLAY,P_UPDATE,
+ /* First Motion boot only: explains the shake before the first draw opens. */
+ P_WELCOME,
+ P_DOWNLOAD_APP,
+ P_MAZE } p_page_t;
 typedef enum {P_THEME_CYBER,P_THEME_GREEN,P_THEME_PINK,P_THEME_COUNT} p_theme_t;
+typedef enum {P_LANG_EN=0,P_LANG_ZH=1,P_LANG_COUNT} p_lang_t;
 typedef enum { P_UP, P_DOWN, P_OK } p_key_t;
 /* Physical order, NOT old BSP spelling: idx0/low ADC=TOP, idx1=physicalMIDDLE,
  * idx2=physicalBOTTOM. P_UP/P_DOWN/P_OK keep their values for the pad protocol. */
@@ -29,10 +35,43 @@ typedef enum { P_PRESS, P_RELEASE, P_LONG } p_event_t;
 typedef enum { P_TIMER_IDLE, P_TIMER_RUNNING, P_TIMER_PAUSED, P_TIMER_DONE } p_timer_state_t;
 typedef enum { P_FOCUS, P_REST } p_phase_t;
 
+typedef enum {
+ P_AB_IDLE = 0,
+ P_AB_LISTENING,
+ P_AB_TOO_SHORT,
+ P_AB_NO_VOICE,
+ P_AB_PAGE_TURN,
+ P_AB_ANSWER
+} p_ab_state_t;
+
+typedef struct {
+ p_ab_state_t state;
+ bool pending_release;
+ uint16_t level;
+ uint16_t answer_index;
+ uint32_t held_ms;
+ uint64_t started_ms;
+ uint64_t deadline_ms;
+} p_ab_t;
+
+typedef struct {
+ bool running, paused, over;
+ uint8_t lane;
+ uint8_t pause_focus;
+ uint16_t score, best;
+ int16_t obs_x[3];
+ uint8_t obs_lane[3], obs_art[3];
+ bool obs_active[3], obs_scored[3];
+ uint32_t steps;
+ uint64_t last_tick_ms, started_ms;
+ uint32_t rng;
+} p_game_t;
+
 typedef struct {
  p_page_t page;
  uint8_t focus, home_focus;
  p_theme_t theme;
+ p_lang_t lang;
  bool album_has_photo,album_controls_visible;
  uint8_t pad_key_plus_one;
  uint64_t pad_hold_since;
@@ -86,6 +125,9 @@ typedef struct {
  uint32_t legacy_best; /* Preserve bytes 40..43 of older saves on upgrade. */
  bool boot_visible, boot_sound_pending;
  uint64_t boot_started_ms;
+ p_game_t game;
+ p_maze_t maze;
+ p_ab_t ab;
 } p_model_t;
 
 uint8_t p_volume_percent(const p_model_t *m);
@@ -112,6 +154,10 @@ void p_model_face(p_model_t *m,bool down,uint64_t now);
 void p_card_connection_state(p_model_t *m,bool connected);
 void p_input(p_model_t *m, p_key_t key, p_event_t event, uint64_t now, uint32_t random_value);
 void p_tick(p_model_t *m, uint64_t now);
+void p_game_tick(p_model_t *m, uint32_t random_value, uint64_t now);
+void p_model_maze_pose(p_model_t *m, float roll, float pitch, bool valid, uint64_t now);
+void p_maze_tick(p_model_t *m, uint64_t now);
+void p_model_ab_complete(p_model_t *m, uint32_t voiced_ms, int32_t peak_cdbfs, bool mic_error, uint32_t random_value, uint64_t now);
 void p_back(p_model_t *m, uint64_t now);
 unsigned p_menu_count(const p_model_t *m);
 bool p_is_known(const p_model_t *m, unsigned index);

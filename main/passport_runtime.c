@@ -75,7 +75,7 @@ bool p_runtime_update(p_runtime_t*r,uint64_t now){
  r->wanted_card=wanted;
  if(!wanted){
   p_card_connection_state(m,false);
-  clear_frames(r);r->auto_photo_generation=0;
+  clear_frames(r);r->auto_photo_generation=0;r->installer_request_pending=false;
   /* A partial card teardown must never race the pad service for the radio. */
   if(!close_card(r,now,false))return false;
   if(!want_pad){r->pad_retry=0;return false;}
@@ -103,7 +103,15 @@ bool p_runtime_update(p_runtime_t*r,uint64_t now){
  /* ble_ready is asynchronous. Generic photo/storage errors do not mean the
     transport failed; give a fresh host sync5s, then close/retry if it stalls. */
  bool sync_timeout=!r->card.ble_ready&&now>=r->card_start_at&&now-r->card_start_at>=5000;
- if(r->card.ble_error||sync_timeout){r->card_active=false;r->card_stop_pending=true;r->card_failed=true;r->retry_at=later(now,1000);clear_frames(r);return activity;}
+ if(r->card.ble_error||sync_timeout){r->card_active=false;r->card_stop_pending=true;r->card_failed=true;r->retry_at=later(now,1000);r->installer_request_pending=false;clear_frames(r);return activity;}
+ if(p_card_take_installer_request()){r->installer_request_pending=true;r->installer_request_at=now;wake(m,now);activity=true;}
+ if(r->installer_request_pending && now-r->installer_request_at>=150){
+  r->installer_request_pending=false;
+  for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
+  m->page=P_INSTALLER;m->focus=0;m->installer_failed=false;m->installer_confirmed=true;m->revision++;wake(m,now);
+  p_card_connection_state(m,false);
+  return true;
+ }
  uint32_t pending=r->card.pending_photo_generation;
  if(!pending||pending!=r->photo_ticket_generation)r->photo_ticket=0;
  if(pending&&r->card.has_photo&&!r->card.receiving&&!r->card.decoding&&pending!=r->auto_photo_generation){
@@ -124,7 +132,7 @@ void p_runtime_overflow(p_runtime_t*r,uint64_t now){
  memset(m->pressed,0,sizeof m->pressed);memset(m->suppress_release,0,sizeof m->suppress_release);
  m->pad_key_plus_one=0;m->pad_hold_since=0;m->pad_exit_hint=false;
 }
-bool p_runtime_busy(const p_runtime_t*r){return r->pad_stop_retry || (r->pad_active&&r->model->pad.slot)||r->card_stop_pending||(r->card_active&&(p_card_busy()||r->card.pending_photo_generation));}
+bool p_runtime_busy(const p_runtime_t*r){return r->pad_stop_retry || (r->pad_active&&r->model->pad.slot)||r->card_stop_pending||r->installer_request_pending||(r->card_active&&(p_card_busy()||r->card.pending_photo_generation));}
 bool p_runtime_needs_frame(const p_runtime_t*r,uint32_t ui_gen){
  const p_model_t*m=r->model;
  uint32_t pending=r->card.pending_photo_generation;
@@ -156,7 +164,7 @@ bool p_runtime_stop(void*context){
 }
 void p_runtime_resume(void*context){
  p_runtime_t*r=context;p_audio_resume();r->sleeping=false;r->card_active=false;r->card_failed=false;
- r->retry_at=r->pad_retry=0;clear_frames(r);r->wanted_card=false;
+ r->retry_at=r->pad_retry=0;clear_frames(r);r->wanted_card=false;r->installer_request_pending=false;
 }
 bool p_runtime_idle(void*context){
  p_runtime_t*r=context;

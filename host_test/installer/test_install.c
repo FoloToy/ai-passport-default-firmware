@@ -28,9 +28,11 @@ int esp_http_client_read(esp_http_client_handle_t c,char *p,int size){
     memcpy(p,source+c->pos,n);c->pos+=n;return (int)n;
 }
 int esp_http_client_cleanup(esp_http_client_handle_t c){(void)c;return ESP_OK;}
+static bool allow_vault_write;
 static bool safe(uint32_t at,size_t n){
-    return n && at>=0x8000 && at<0x6ba000 && n<=0x6ba000-at &&
-           (at>=PASSPORT_ID_END || at+n<=PASSPORT_ID_START);
+    if(!n || at<0x8000 || at>=0x6ba000 || n>0x6ba000-at)return false;
+    if(allow_vault_write)return true;
+    return at>=PASSPORT_ID_END || at+n<=PASSPORT_ID_START;
 }
 int esp_flash_read(void *chip,void *p,uint32_t at,size_t n){(void)chip;assert(at+n<=sizeof flash);memcpy(p,flash+at,n);return 0;}
 int esp_flash_erase_region(void *chip,uint32_t at,uint32_t n){
@@ -137,4 +139,153 @@ static void run(const char *path){
     if(path)self_update_test(image.size);
     free(source);
 }
-int main(int argc,char **argv){run(argc>1?argv[1]:NULL);puts("Recovery: verified HTTP stream, flash writes, interruption, table repair, retry and identity.");}
+static void community_layouts_test(void){
+    /* Case 1: xiaozhi-ai-chatbot layout where petart crosses 0x356000..0x35a000 and data is tightly packed. */
+    uint8_t t[INSTALL_TABLE_SIZE];
+    memset(t,255,sizeof t);
+    unsigned n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x10000,0x2ce000,"factory");
+    entry(t+32*n++,1,0x40,0x2de000,0xdd000,"petart");
+    entry(t+32*n++,1,0x41,0x3bb000,0x192000,"companion");
+    entry(t+32*n++,1,0x82,0x54d000,0x20000,"imgava");
+    entry(t+32*n++,1,0x82,0x56d000,0xe6000,"assets");
+    entry(t+32*n++,1,0x42,0x653000,0x17000,"theme_cache");
+    entry(t+32*n++,1,2,0x66a000,0x4000,"cardid");
+    entry(t+32*n++,1,0x82,0x66e000,0x26000,"imgframe");
+    entry(t+32*n++,1,0x82,0x694000,0x8000,"imgstore");
+    entry(t+32*n++,1,0x82,0x69c000,0x8000,"imguser");
+    entry(t+32*n++,1,0x82,0x6a4000,0x14000,"audio");
+    entry(t+32*n++,1,2,0x6bc000,0x4000,"netcfg");
+    entry(t+32*n++,0,0x20,0x6c0000,0x140000,"recovery");
+    uint8_t *md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    install_layout_t plan;
+    assert(install_layout_build_for_app(t,0x10000,0x2cd1b0,0x56c908,&plan));
+    assert(plan.app_size>=0x2cd1b0 && plan.app_size<=INSTALL_APP_LIMIT);
+    bool saw_id=false,saw_petart=false;
+    for(unsigned i=0;i<plan.count;i++){
+        if(plan.parts[i].preserve && plan.parts[i].target==PASSPORT_ID_START)saw_id=true;
+        if(!strcmp(plan.parts[i].label,"petart")){saw_petart=true;assert(install_writable(plan.parts[i].target,plan.parts[i].size));}
+    }
+    assert(saw_id && saw_petart);
+
+    /* Case 2: Standard 8MB Xiaozhi layout (ota_0@0x20000, ota_1@0x310000, assets@0x600000+0x200000). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x4000,"nvs");
+    entry(t+32*n++,1,0,0xd000,0x2000,"otadata");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0x10,0x20000,0x2f0000,"ota_0");
+    entry(t+32*n++,0,0x11,0x310000,0x2f0000,"ota_1");
+    entry(t+32*n++,1,0x82,0x600000,0x200000,"assets");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app(t,0x20000,0x200000,0x7437d4,&plan));
+    bool saw_app=false,saw_assets=false; saw_id=false;
+    for(unsigned i=0;i<plan.count;i++){
+        if(plan.parts[i].type==0 && plan.parts[i].target==0x10000 && plan.parts[i].source==0x20000)saw_app=true;
+        if(!strcmp(plan.parts[i].label,"assets")){saw_assets=true;assert(install_writable(plan.parts[i].target,plan.parts[i].size));}
+        if(plan.parts[i].preserve && plan.parts[i].target==PASSPORT_ID_START)saw_id=true;
+    }
+    assert(saw_app && saw_assets && saw_id);
+
+    /* Case 3: 商务西语100句 (5.10 MiB single factory app crossing 0x356000 -> uses id_vault). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x10000,0x7f0000,"factory");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app(t,0x10000,0x4fbfe0,0x50bfe0,&plan));
+    assert(plan.vault_identity && plan.app_size>=0x4fbfe0 && plan.app_size<=INSTALL_APP_LIMIT);
+
+    /* Case 4: 余烬酒馆 (3.64 MiB factory at 0x390000 -> relocated to 0x10000 with id_vault). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,1,2,0x356000,0x4000,"cardid");
+    entry(t+32*n++,1,2,0x360000,0x20000,"nvs");
+    entry(t+32*n++,1,2,0x380000,0x4000,"savemirror");
+    entry(t+32*n++,0,0,0x390000,0x470000,"factory");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app(t,0x390000,0x38df00,0x71df00,&plan));
+    assert(plan.vault_identity && plan.app_size>=0x38df00);
+
+    /* Case 5: 小智天气时钟 (4.01 MiB ota_0@0x20000 + OOB empty 16MB assets@0x800000). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x4000,"nvs");
+    entry(t+32*n++,1,0,0xd000,0x2000,"otadata");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0x10,0x20000,0x3f0000,"ota_0");
+    entry(t+32*n++,0,0x11,0x410000,0x3f0000,"ota_1");
+    entry(t+32*n++,1,0x82,0x800000,0x800000,"assets");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app(t,0x20000,0x3ea8a0,0x40a8a0,&plan));
+    assert(plan.vault_identity && plan.app_size>=0x3ea8a0);
+
+    /* Case 6: RF Link (custom type=0x40 empty qsl_cards trimmed cleanly). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x10000,0x380000,"factory");
+    entry(t+32*n++,0x40,0x00,0x390000,0x280000,"qsl_cards");
+    entry(t+32*n++,1,0x83,0x610000,0x140000,"qso_archive");
+    entry(t+32*n++,1,2,0x7d0000,0x30000,"qso_receipts");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app(t,0x10000,0x2a8aa0,0x2b8aa0,&plan));
+
+    /* Case 7: 狼人杀9人 (7.17 MiB > 6.64 MiB) is cleanly rejected without touching recovery. */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x10000,0x7f0000,"factory");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(!install_layout_build_for_app(t,0x10000,0x7010b0,0x7110b0,&plan));
+}
+static void id_vault_roundtrip_test(void){
+    setup();
+    /* Seed a realistic intact NVS legacy_cardid at 0x356000. */
+    uint8_t cardid[0x4000]; memset(cardid,0xff,sizeof cardid);
+    cardid[0]=0xfe; cardid[1]=0xff; cardid[2]=0xff; cardid[3]=0xff; cardid[8]=0xfe;
+    memcpy(cardid+64,"folotoy-key",11);
+    memcpy(cardid+128,"DeviceKey",9);
+    memcpy(cardid+160,"98c377f5dfa0",12);
+    memcpy(flash+PASSPORT_ID_START,cardid,sizeof cardid);
+
+    /* Build a synthetic 3.6 MiB single-app merged firmware (crosses 0x356000). */
+    uint32_t big_payload=0x380000;
+    length=0x10000+big_payload+0x40;
+    source=malloc(length); assert(source); memset(source,0xff,length);
+    table(source+0x8000,false);
+    uint8_t *e=source+0x10000; memset(e,0,32);
+    e[0]=0xe9; e[1]=1; e[12]=5; memcpy(e+28,&big_payload,4);
+    memset(e+32,0x2a,big_payload);
+    /* 0x380000 bytes of 0x2a XORs to 0 (even count) so checksum byte stays 0xef. */
+    e[32+big_payload+15]=0xef;
+
+    uint8_t hash[32];
+    install_source_t job=descriptor(0x10000,hash);
+    allow_vault_write=true;
+    assert(installer_apply(&job,progress)==ESP_OK);
+    /* Vault must hold exact byte-for-byte copy of original cardid, while 0x356000 holds the big app. */
+    assert(!memcmp(flash+INSTALL_ID_VAULT_START,cardid,sizeof cardid));
+    assert(flash[PASSPORT_ID_START]==0x2a);
+    for(unsigned i=0x6bc000;i<0x6c0000;i++)assert(flash[i]==0x3a);
+    for(unsigned i=0x6c0000;i<sizeof flash;i++)assert(flash[i]==0xa9);
+    free(source);
+
+    /* Now install a small <=3.27 MiB firmware: installer must automatically restore 0x356000 from vault! */
+    uint32_t small_payload=0x3000;
+    length=0x10000+small_payload+0x40;
+    source=malloc(length); assert(source); memset(source,0xff,length);
+    table(source+0x8000,true);
+    e=source+0x10000; memset(e,0,32);
+    e[0]=0xe9; e[1]=1; e[12]=5; memcpy(e+28,&small_payload,4);
+    memset(e+32,0x29,small_payload);
+    e[32+small_payload+15]=0xef;
+    opens=last_progress=0;
+    job=descriptor(0x10000,hash);
+    assert(installer_apply(&job,progress)==ESP_OK);
+    assert(!memcmp(flash+PASSPORT_ID_START,cardid,sizeof cardid));
+    assert(!memcmp(flash+INSTALL_ID_VAULT_START,cardid,sizeof cardid));
+    allow_vault_write=false;
+    free(source);
+}
+int main(int argc,char **argv){run(argc>1?argv[1]:NULL);community_layouts_test();id_vault_roundtrip_test();puts("Recovery: verified HTTP stream, flash writes, interruption, table repair, retry, community layouts, id_vault and identity.");}

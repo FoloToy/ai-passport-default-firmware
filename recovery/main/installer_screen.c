@@ -91,21 +91,96 @@ static void wechat_code(band_t *band)
     }
 }
 
-static void app_code(band_t *band, const installer_code_t *qr)
+static bool in_round_rect(int px, int py, int x, int y, int w, int h, int r)
 {
-    if (!qr || !qr->modules[0]) return;
-    const int quiet = 4, size = qrcodegen_getSize(qr->modules);
-    const int scale = 184 / (size + quiet * 2);
-    const int width = (size + quiet * 2) * scale;
-    const int x = (240 - width)/2, y = 66 + (184 - width)/2;
-    rect(band, x, y, width, width, 0xffff);
-    for (int row = 0; row < size; ++row) {
-        int top = y + (row + quiet) * scale;
-        if (top >= band->y + band->h || top + scale <= band->y) continue;
-        for (int col = 0; col < size; ++col)
-            if (qrcodegen_getModule(qr->modules, col, row))
-                rect(band, x + (col + quiet)*scale, top, scale, scale, 0);
+    if (px < x || px >= x + w || py < y || py >= y + h) return false;
+    int dx = 0, dy = 0;
+    if (px < x + r) dx = (x + r) - px;
+    else if (px >= x + w - r) dx = px - (x + w - r - 1);
+    if (py < y + r) dy = (y + r) - py;
+    else if (py >= y + h - r) dy = py - (y + h - r - 1);
+    return dx * dx + dy * dy <= r * r;
+}
+
+static void round_rect(band_t *b, int x, int y, int w, int h, int r, uint16_t color)
+{
+    int begin = y > b->y ? y : b->y;
+    int end = y + h < b->y + b->h ? y + h : b->y + b->h;
+    if (begin >= end) return;
+    int x0 = x < 0 ? 0 : x, x1 = x + w > 240 ? 240 : x + w;
+    for (int row = begin; row < end; ++row) {
+        for (int col = x0; col < x1; ++col) {
+            if (in_round_rect(col, row, x, y, w, h, r))
+                b->px[(row - b->y) * 240 + col] = color;
+        }
     }
+}
+
+static bool is_finder_cell(int col, int row, int size)
+{
+    return (col < 7 && row < 7) || (col >= size - 7 && row < 7) || (col < 7 && row >= size - 7);
+}
+
+static void draw_finder(band_t *b, int x, int y, int s, uint16_t dark, uint16_t light)
+{
+    int outer = 7 * s, mid = 5 * s, inner = 3 * s;
+    round_rect(b, x, y, outer, outer, s + 2, dark);
+    round_rect(b, x + s, y + s, mid, mid, s, light);
+    round_rect(b, x + 2 * s, y + 2 * s, inner, inner, s / 2 + 1, dark);
+}
+
+static void app_code(band_t *band, const installer_code_t *qr, palette_t p)
+{
+    if (!qr || !qr->modules[0]) { wechat_code(band); return; }
+    const int size = qrcodegen_getSize(qr->modules);
+    const int scale = size <= 37 ? 4 : (148 / size);
+    const int qr_px = size * scale;
+    const int card_w = 168, card_h = 168;
+    const int card_x = (240 - card_w) / 2, card_y = 67;
+    const int qr_x = card_x + (card_w - qr_px) / 2;
+    const int qr_y = card_y + (card_h - qr_px) / 2;
+
+    /* Subtle viewfinder corner brackets in theme accent outside the card. */
+    const int fx = card_x - 4, fy = card_y - 4, fw = card_w + 8, fh = card_h + 8;
+    const int arm = 14, th = 2;
+    rect(band, fx, fy, arm, th, p.accent);
+    rect(band, fx, fy, th, arm, p.accent);
+    rect(band, fx + fw - arm, fy, arm, th, p.accent);
+    rect(band, fx + fw - th, fy, th, arm, p.accent);
+    rect(band, fx, fy + fh - th, arm, th, p.accent);
+    rect(band, fx, fy + fh - arm, th, arm, p.accent);
+    rect(band, fx + fw - arm, fy + fh - th, arm, th, p.accent);
+    rect(band, fx + fw - th, fy + fh - arm, th, arm, p.accent);
+
+    /* Soft crisp off-white rounded card with 1px subtle border (no harsh raw white box). */
+    const uint16_t paper = 0xf7be;
+    const uint16_t module_ink = (p.bg == 0xff9d) ? 0x2926 : 0x08a3;
+    round_rect(band, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 15, p.line);
+    round_rect(band, card_x, card_y, card_w, card_h, 14, paper);
+
+    /* Crisp QR data modules (finder corners rendered separately with smooth rounded geometry). */
+    for (int row = 0; row < size; ++row) {
+        int top = qr_y + row * scale;
+        if (top >= band->y + band->h || top + scale <= band->y) continue;
+        for (int col = 0; col < size; ++col) {
+            if (is_finder_cell(col, row, size)) continue;
+            if (qrcodegen_getModule(qr->modules, col, row))
+                rect(band, qr_x + col * scale, top, scale, scale, module_ink);
+        }
+    }
+
+    /* Smooth rounded finder patterns at the three QR corners. */
+    draw_finder(band, qr_x, qr_y, scale, module_ink, paper);
+    draw_finder(band, qr_x + (size - 7) * scale, qr_y, scale, module_ink, paper);
+    draw_finder(band, qr_x, qr_y + (size - 7) * scale, scale, module_ink, paper);
+
+    /* Minimalist centered Passport emblem (~2% of QR area, well inside 25% ECC_Q). */
+    const int cx = card_x + card_w / 2, cy = card_y + card_h / 2;
+    round_rect(band, cx - 14, cy - 14, 28, 28, 7, paper);
+    round_rect(band, cx - 11, cy - 11, 22, 22, 5, (p.bg == 0xff9d) ? 0x490a : p.bg);
+    round_rect(band, cx - 7, cy - 7, 14, 14, 4, p.accent);
+    round_rect(band, cx - 5, cy - 5, 10, 10, 3, (p.bg == 0xff9d) ? 0x490a : p.bg);
+    round_rect(band, cx - 2, cy - 2, 4, 4, 1, p.accent);
 }
 
 static void entry(band_t *b, int y, const char *title, bool selected, palette_t p) {
@@ -128,48 +203,48 @@ unsigned update_actions(const update_screen_t *s,update_action_t a[3]){
 }
 static void update_band(band_t *b,const installer_screen_t *s,palette_t p){
     const update_screen_t *u=&s->update;
-    label(b,16,10,"固件更新",p.ink);
+    label(b,16,10,"Firmware Update",p.ink);
     rect(b,16,40,208,1,p.line);
     char line[64];
     switch(u->stage){
         case U_JOIN:
-            label(b,-1,91,"正在连接 Wi-Fi",p.accent);
-            label(b,-1,132,"正在尝试已选网络",p.ink);break;
+            label(b,-1,91,"Connecting Wi-Fi",p.accent);
+            label(b,-1,132,"Trying saved network",p.ink);break;
         case U_PORTAL:case U_BAD_WIFI:
-            label(b,-1,49,u->stage==U_BAD_WIFI?"连接失败，请重新配网":"用手机连接设备热点",p.ink);
+            label(b,-1,49,u->stage==U_BAD_WIFI?"Wi-Fi failed, retry":"Connect to hotspot",p.ink);
             label(b,-1,79,u->ssid,p.accent);
-            snprintf(line,sizeof line,"密码  %s",u->password);label(b,-1,105,line,p.ink);
-            label(b,-1,145,"在手机浏览器打开",p.ink);
+            snprintf(line,sizeof line,"Pass  %s",u->password);label(b,-1,105,line,p.ink);
+            label(b,-1,145,"Open in browser",p.ink);
             label(b,-1,171,"192.168.4.1",p.accent);
-            label(b,-1,200,"选择 Wi-Fi 并连接",p.ink);break;
+            label(b,-1,200,"Select Wi-Fi & join",p.ink);break;
         case U_CHECK:
-            label(b,-1,91,"正在检查新版",p.accent);
-            label(b,-1,131,"已连接 Wi-Fi",p.ink);break;
+            label(b,-1,91,"Checking update",p.accent);
+            label(b,-1,131,"Wi-Fi connected",p.ink);break;
         case U_CURRENT:case U_OFFER:
-            label(b,-1,57,u->stage==U_OFFER?"有新版本":"暂无更高版本",p.accent);
-            label(b,-1,93,"当前版本",p.ink);label(b,-1,119,u->installed,p.ink);
-            if(u->stage==U_OFFER){label(b,-1,151,"可更新至",p.ink);label(b,-1,177,u->candidate,p.accent);}
+            label(b,-1,57,u->stage==U_OFFER?"Update available":"Up to date",p.accent);
+            label(b,-1,93,"Current",p.ink);label(b,-1,119,u->installed,p.ink);
+            if(u->stage==U_OFFER){label(b,-1,151,"New version",p.ink);label(b,-1,177,u->candidate,p.accent);}
             break;
         case U_WRITE:
-            label(b,-1,83,u->percent<40?"正在校验更新包":"正在安装更新",p.accent);
+            label(b,-1,83,u->percent<40?"Verifying package":"Installing update",p.accent);
             snprintf(line,sizeof line,"%u%%",u->percent);label(b,-1,126,line,p.ink);
             rect(b,20,168,200,8,p.line);rect(b,20,168,2*(int)u->percent,8,p.accent);
-            label(b,-1,207,"请保持供电和网络",p.ink);break;
-        case U_DONE:label(b,-1,111,"更新完成",p.accent);label(b,-1,150,"正在重新启动",p.ink);break;
-        case U_ERROR:label(b,-1,75,u->candidate[0]?"安装未完成":"检查失败",p.accent);
-            label(b,-1,112,"请检查网络后重试",p.ink);break;
-        case U_LAYOUT:label(b,-1,78,"需要完整固件包",p.accent);
-            label(b,-1,117,"请使用电脑刷入",p.ink);break;
+            label(b,-1,207,"Keep power & Wi-Fi on",p.ink);break;
+        case U_DONE:label(b,-1,111,"Update complete",p.accent);label(b,-1,150,"Rebooting...",p.ink);break;
+        case U_ERROR:label(b,-1,75,u->candidate[0]?"Install failed":"Check failed",p.accent);
+            label(b,-1,112,"Check Wi-Fi & retry",p.ink);break;
+        case U_LAYOUT:label(b,-1,78,"Full package needed",p.accent);
+            label(b,-1,117,"Flash via PC USB",p.ink);break;
     }
     update_action_t actions[3];unsigned n=update_actions(u,actions);
-    static const char *const names[]={"","返回","更换 Wi-Fi","重新检查","安装新版","用手机换一个玩法"};
+    static const char *const names[]={"","Back","Change Wi-Fi","Check again","Install update","Switch Play via App"};
     for(unsigned i=0;i<n;i++){
         int y=281-(int)(n-i)*32;
         bool focus=i==s->focus;
         rect(b,16,y,208,29,focus?p.accent:p.surface);
         label(b,-1,y+2,names[actions[i]],focus?p.action:p.ink);
     }
-    if(n)label(b,-1,290,n==1?"下键确认":"上中切换 · 下键确认",p.ink);
+    if(n)label(b,-1,290,n==1?"BOT Confirm":"UP/MID · BOT Confirm",p.ink);
 }
 
 void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixels)
@@ -181,57 +256,57 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
     if(!locked(s->status) && s->can_exit){
         bool back=s->show_app_code || s->focus==0 || !app_code_available(s);
         rect(&b,12,5,54,25,back?p.accent:p.surface);
-        label(&b,19,5,"返回",back?p.action:p.ink);
+        label(&b,19,5,"Back",back?p.action:p.ink);
     }
-    char id[28];snprintf(id,sizeof id,"设备 %s",s->suffix);
+    char id[28];snprintf(id,sizeof id,"ID %s",s->suffix);
     label(&b,132,6,id,p.ink);
     rect(&b,12,32,216,1,p.line);
     if(s->status==I_UNAVAILABLE){
-        label(&b,-1,118,"安装器未就绪",p.accent);
-        label(&b,-1,166,"请重新刷入完整固件",p.ink);
+        label(&b,-1,118,"Installer missing",p.accent);
+        label(&b,-1,166,"Flash full firmware",p.ink);
         return;
     }
     if(!locked(s->status)){
         if(!s->phone_connected){
             /* Mini program and App share this one screen: same code, same pairing. */
-            label(&b,-1,38,"会完全覆盖当前玩法",p.accent);
-            wechat_code(&b);
-            label(&b,-1,245,"微信扫码，或打开 App",p.ink);
-            char connect[64];snprintf(connect,sizeof connect,"在「设备」选尾号 %s",s->suffix);
-            label(&b,-1,270,connect,p.accent);
-            if(s->can_exit)label(&b,-1,295,"下键返回",p.ink);
+            label(&b,-1,36,"Overwrites current play",p.accent);
+            app_code(&b,s->app_code,p);
+            label(&b,-1,247,"Scan QR in App",p.ink);
+            char connect[64];snprintf(connect,sizeof connect,"Or pick ID %s",s->suffix);
+            label(&b,-1,271,connect,p.accent);
+            if(s->can_exit)label(&b,-1,296,"BOT Back",p.ink);
             return;
         }
         if(s->show_app_code && app_code_available(s)){
-            label(&b,-1,38,"App 安装码",p.accent);app_code(&b,s->app_code);
-            label(&b,-1,255,"在已连接的 App 中",p.ink);
-            label(&b,-1,279,"点「扫一扫安装」",p.accent);return;
+            label(&b,-1,38,"App Install QR",p.accent);app_code(&b,s->app_code,p);
+            label(&b,-1,255,"In connected App",p.ink);
+            label(&b,-1,279,"Tap Scan to Install",p.accent);return;
         }
     }
 
-    const char *states[]={"扫码安装","手机已连接","正在连接 Wi-Fi","设备已联网","正在安装","安装完成","Wi-Fi 未连接","安装未完成","玩法不兼容","正在准备固件"};
+    const char *states[]={"Scan to Install","App Linked","Connecting Wi-Fi","Device Online","Installing","Complete","Wi-Fi Failed","Install Failed","Incompatible","Preparing"};
     bool writing=s->status==I_TRANSFER || s->status==I_DONE || s->status==I_PREPARING;
     rect(&b,14,64,212,36,p.surface);
-    label(&b,-1,70,s->status==I_TRANSFER && s->percent<40 ? "正在校验玩法" : states[s->status],p.accent);
+    label(&b,-1,70,s->status==I_TRANSFER && s->percent<40 ? "Verifying Play" : states[s->status],p.accent);
     if(writing){
         char value[10]; snprintf(value,sizeof value,"%u%%",s->percent);
         label(&b,-1,145,value,p.ink);
         rect(&b,22,184,196,9,p.line);
         if(s->percent)rect(&b,22,184,196*(int)s->percent/100,9,p.accent);
-        label(&b,-1,227,s->status==I_DONE?"即将重启":"请保持设备开机",p.ink);
+        label(&b,-1,227,s->status==I_DONE?"Rebooting soon":"Keep device powered",p.ink);
         return;
     }
     if(s->status==I_ONLINE){
-        label(&b,-1,141,"在手机上打开玩法社区",p.ink);
-        label(&b,-1,180,"选玩法，点「安装」",p.accent);
+        label(&b,-1,141,"Pick a play in App",p.ink);
+        label(&b,-1,180,"Tap Install",p.accent);
     }else if(s->status==I_WIFI){
-        label(&b,-1,151,"请等设备连上 Wi-Fi",p.ink);
+        label(&b,-1,151,"Waiting for Wi-Fi",p.ink);
     }else if(s->status==I_INCOMPATIBLE || s->status==I_ERROR){
-        label(&b,-1,141,s->status==I_INCOMPATIBLE?"请在手机上换个玩法":"请在手机上重新选玩法",p.ink);
-        label(&b,-1,180,"再点「安装」",p.accent);
+        label(&b,-1,141,s->status==I_INCOMPATIBLE?"Pick another play":"Retry in App",p.ink);
+        label(&b,-1,180,"Tap Install",p.accent);
     }else{
-        label(&b,-1,141,"手机选 2.4 GHz Wi-Fi",p.ink);
-        label(&b,-1,180,"输入密码，点连接",p.accent);
+        label(&b,-1,141,"Select 2.4 GHz Wi-Fi",p.ink);
+        label(&b,-1,180,"Enter password & join",p.accent);
     }
     if(app_code_available(s)){
         entry(&b,223,"显示 App 安装码",s->focus==1,p);

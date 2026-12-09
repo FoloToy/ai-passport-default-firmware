@@ -16,9 +16,9 @@ typedef struct {
  uint64_t pad_retry,pad_stop_retry,pad_started_at;
  uint32_t photo_ticket,photo_ticket_generation,bound_photo_generation;
  uint32_t auto_photo_generation,acked_photo_generation;
- uint64_t now,retry_at,card_start_at;
+ uint64_t now,retry_at,card_start_at,installer_request_at;
  bool card_initialized,card_attempted,card_active,card_stop_pending,wanted_card;
- bool card_failed,sleeping;
+ bool card_failed,sleeping,installer_request_pending;
 } p_runtime_t;
 void p_runtime_init(p_runtime_t *r,p_model_t *model,uint64_t now);
 /* Samples the matching mic generation BEFORE model release classification. */

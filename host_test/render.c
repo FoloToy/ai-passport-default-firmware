@@ -16,7 +16,7 @@ static bool has_text(lv_obj_t *o,const char *v){
  for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)if(has_text(lv_obj_get_child(o,(int)i),v))return true;
  return false;
 }
-static bool has_image(lv_obj_t *o,const lv_image_dsc_t *src){
+__attribute__((unused)) static bool has_image(lv_obj_t *o,const lv_image_dsc_t *src){
  if(lv_obj_check_type(o,&lv_image_class)&&lv_image_get_src(o)==src)return true;
  for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)if(has_image(lv_obj_get_child(o,(int)i),src))return true;
  return false;
@@ -92,6 +92,7 @@ static void plain_boot_pixels(unsigned age){
  }
 }
 static void fresh(p_model_t *m){p_init(m,0,0,(uint16_t)p_answer_count,0);}
+static void fresh_zh(p_model_t *m){fresh(m);m->lang=P_LANG_ZH;}
 #define CAP(name,at) shot(d,argv[1],name,&m,at)
 int main(int argc,char **argv){
  assert(argc==2||argc==3);lv_init();lv_display_t *d=lv_display_create(240,320);assert(d);
@@ -103,39 +104,76 @@ int main(int argc,char **argv){
  if(argc==3&&!strcmp(argv[2],"--first-run")){
   const char *notice="体感传感器未响应";
   for(unsigned theme=0;theme<P_THEME_COUNT;theme++){
-   char name[80];m.theme=(p_theme_t)theme;m.page=P_FORTUNE;m.focus=0;
-   m.fortune.tutorial=true;m.fortune.revealed=false;m.fortune.progress_ms=0;m.sensor=P_SENSOR_READY;
-   snprintf(name,sizeof name,"theme-%u-first-fortune",theme);CAP(name,0);
+   char name[80];m.theme=(p_theme_t)theme;m.lang=P_LANG_EN;m.page=P_WELCOME;m.focus=0;
+   snprintf(name,sizeof name,"theme-%u-first-welcome",theme);CAP(name,0);
    lv_obj_t *scene=lv_obj_get_child(lv_screen_active(),0);
-   assert(!has_text(scene,"返回")&&!has_text(scene,"进入首页")&&!has_text(scene,"0.0 / 2.0")&&has_text(scene,"摇一摇抽签"));
+   assert(has_text(scene,"Welcome")&&has_text(scene,"Start")&&has_text(scene,"Press bottom key"));
+   m.lang=P_LANG_ZH;
+   CAP("theme-zh-welcome",0);
+   assert(has_text(scene,"欢迎体验")&&has_text(scene,"开始游戏"));
+   m.page=P_MAZE;m.sensor=P_SENSOR_READY;p_maze_start_level(&m.maze,0,0);
+   snprintf(name,sizeof name,"theme-%u-maze-play",theme);CAP(name,100);
+   m.maze.paused=true;m.focus=0;snprintf(name,sizeof name,"theme-%u-maze-pause",theme);CAP(name,100);
+   m.maze.paused=false;m.maze.cleared=true;m.maze.new_best=true;m.focus=0;
+   snprintf(name,sizeof name,"theme-%u-maze-clear",theme);CAP(name,100);
+   p_maze_reset_all(&m.maze);m.page=P_HOME;m.focus=3;
+   snprintf(name,sizeof name,"theme-%u-home-maze",theme);CAP(name,0);
+   assert(has_text(scene,"重力迷宫")&&!has_text(scene,"新手教程"));
+   m.lang=P_LANG_EN;
+   CAP("theme-en-home-maze",0);
+   assert(has_text(scene,"Game")&&!has_text(scene,"Quickstart"));
+   m.lang=P_LANG_ZH;
+   m.page=P_FORTUNE;m.focus=0;
+   m.fortune.tutorial=false;m.fortune.revealed=false;m.fortune.progress_ms=0;m.sensor=P_SENSOR_READY;
+   snprintf(name,sizeof name,"theme-%u-first-fortune",theme);CAP(name,0);
+   scene=lv_obj_get_child(lv_screen_active(),0);
+   assert(has_corner_return(scene)&&has_text(scene,"摇一摇抽签"));
    p_model_shake(&m,950,0,1000);
    snprintf(name,sizeof name,"theme-%u-first-shaking",theme);CAP(name,1000);
-   assert(!has_text(scene,"0.9 / 2.0")&&!has_text(scene,"进入首页"));
    memcpy(incremental,pixels,sizeof pixels);
    p_tick(&m,1800);draw(d,&m,1800,false);
    assert(m.fortune.progress_ms==950 && !memcmp(incremental,pixels,sizeof pixels));
-   m.sensor=P_SENSOR_MISSING;snprintf(name,sizeof name,"theme-%u-first-standard",theme);CAP(name,0);
-   assert(has_text(scene,notice)&&!has_text(scene,"0.0 / 2.0")&&!has_text(scene,"返回")&&!has_text(scene,"进入首页"));
-   for(unsigned i=0;i<lv_obj_get_child_count(scene);i++){
-    lv_obj_t *o=lv_obj_get_child(scene,(int)i);
-    if(lv_obj_check_type(o,&lv_label_class)&&!strcmp(lv_label_get_text(o),notice)){
-     lv_area_t area;lv_obj_get_coords(o,&area);
-     assert(lv_obj_get_height(o)==lv_obj_get_style_text_font(o,0)->line_height&&area.y2<288);
-    }
-   }
-   m.sensor=P_SENSOR_READY;m.fortune.revealed=true;
-   snprintf(name,sizeof name,"theme-%u-first-result",theme);CAP(name,0);
-   assert(!has_text(scene,"返回")&&has_text(scene,"进入首页")&&has_text(scene,"再抽一次"));
-   m.fortune.tutorial=false;m.fortune.revealed=false;m.sensor=P_SENSOR_MISSING;
+   m.sensor=P_SENSOR_MISSING;
    snprintf(name,sizeof name,"theme-%u-sensor-silent-fortune",theme);CAP(name,0);
-   assert(has_corner_return(scene)&&!has_text(scene,"进入首页")&&has_text(scene,notice)&&has_text(scene,"稍候重试，或重启设备"));
+   assert(has_corner_return(scene)&&has_text(scene,notice)&&has_text(scene,"稍候重试，或重启设备"));
    m.standard_hw=true;snprintf(name,sizeof name,"theme-%u-standard-fortune",theme);CAP(name,0);
-   assert(has_corner_return(scene)&&has_text(scene,"需要 Motion 版")&&has_text(scene,"这台设备没有体感传感器")&&!has_text(scene,notice));
+   assert(has_text(scene,"THE BOOK OF ANSWERS")&&has_text(scene,"按住上键提问")&&!has_text(scene,notice));
    m.standard_hw=false;
   }
   lv_deinit();puts("First launch and daily entry validated in three themes.");return 0;
  }
+ if(argc==3&&!strcmp(argv[2],"--en-screens")){
+  m.lang=P_LANG_EN;m.theme=P_THEME_CYBER;m.standard_hw=false;
+  m.page=P_HOME;m.focus=0;CAP("en-home",0);CAP("en-theme-cyber",0);
+  m.theme=P_THEME_GREEN;CAP("en-theme-green",0);
+  m.theme=P_THEME_PINK;CAP("en-theme-pink",0);
+  m.theme=P_THEME_CYBER;
+  m.page=P_FORTUNE;m.sensor=P_SENSOR_READY;m.fortune.tutorial=false;m.fortune.revealed=false;m.fortune.drawn=false;CAP("en-fortune",0);
+  m.fortune.revealed=true;m.fortune.index=0;CAP("en-fortune-result",0);
+  m.fortune.tutorial=true;m.fortune.revealed=false;CAP("en-fortune-onboard",0);
+  m.fortune.revealed=true;m.focus=0;CAP("en-fortune-onboard-result",0);
+  m.fortune.tutorial=false;m.fortune.revealed=false;m.focus=0;
+  m.page=P_CARD;CAP("en-card",0);
+  m.page=P_TIMER;CAP("en-timer",0);
+  m.page=P_TUTORIAL;CAP("en-tutorial",0);
+  m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;strcpy(m.pad.name,"Passport-1234");m.pad.advertising=true;CAP("en-pad",0);
+  m.page=P_MORE;m.focus=0;CAP("en-more",0);
+  m.page=P_INSTALLER;m.installer_confirmed=false;CAP("en-installer-qr",0);
+  m.standard_hw=true;m.sensor=P_SENSOR_MISSING;
+  m.page=P_HOME;m.focus=4;CAP("en-std-home",0);
+  m.theme=P_THEME_GREEN;CAP("en-std-home-green",0);
+  m.theme=P_THEME_PINK;CAP("en-std-home-pink",0);
+  m.theme=P_THEME_CYBER;
+  m.page=P_PAD_PLAY;m.game.running=false;m.focus=0;CAP("en-std-dodge-ready",0);
+  m.page=P_FORTUNE;m.ab.state=P_AB_IDLE;CAP("en-std-ab-idle",0);
+  m.ab.state=P_AB_LISTENING;m.ab.level=650;CAP("en-std-ab-listen",200);
+  m.ab.state=P_AB_TOO_SHORT;CAP("en-std-ab-short",0);
+  m.ab.state=P_AB_ANSWER;m.ab.answer_index=0;CAP("en-std-ab-answer",0);
+  for(unsigned i=0;i<p_answer_count;i++){m.ab.answer_index=(uint16_t)i;draw(d,&m,0,true);}
+  lv_deinit();return 0;
+ }
  if(argc==3&&!strcmp(argv[2],"answers-only")){
+  m.lang=P_LANG_ZH;
   m.page=P_FORTUNE;m.sensor=P_SENSOR_READY;CAP("02-fortune",0);
   lv_obj_t *answer_scene=lv_obj_get_child(lv_screen_active(),0);assert(has_corner_return(answer_scene));
   assert(has_text(answer_scene,"先想好你的问题"));m.fortune.revealed=true;CAP("03-fortune-result",0);
@@ -165,10 +203,14 @@ int main(int argc,char **argv){
   assert(mark_area.x1==48&&mark_area.y1==-31+(int)(175*(boot_at[i]<2600?boot_at[i]:2600)/2600));
  }
  CAP("00-boot",2700);if(boot_only){lv_mem_monitor_t boot_mem;lv_mem_monitor(&boot_mem);printf("Boot100stableframes+6positions;LVGL max_used=%lu free=%lu\n",(unsigned long)boot_mem.max_used,(unsigned long)boot_mem.free_size);
- fresh(&m);m.page=P_SETTINGS;CAP("17-settings-95",0);assert(has_text(scene,"音量  95%"));
+ fresh(&m);m.lang=P_LANG_ZH;m.page=P_SETTINGS;CAP("17-settings-95",0);assert(has_text(scene,"音量  95%"));
  lv_deinit();return 0;}fresh(&m);
- const p_page_t pages[]={P_HOME,P_FORTUNE,P_CARD,P_ALBUM,P_TIMER,P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_TIMER_RESET,P_ALARM,P_CONTROLLER,P_MORE,P_TUTORIAL,P_SETTINGS,P_THEMES,P_INSTALLER};
- const char *names[]={"01-home","02-fortune","04-card","05-album-empty","09-timer","10a-timer-settings","10b-focus","10c-break","11-reset","12-alarm","13-controller","14-more","15-tutorial","17-settings","18-themes","40-install-confirm"};
+ /* Audit all 17 pages in English first */
+ const p_page_t en_pages[]={P_HOME,P_FORTUNE,P_CARD,P_ALBUM,P_TIMER,P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_TIMER_RESET,P_ALARM,P_CONTROLLER,P_MAZE,P_MORE,P_DOWNLOAD_APP,P_TUTORIAL,P_SETTINGS,P_THEMES,P_INSTALLER};
+ for(unsigned i=0;i<sizeof en_pages/sizeof *en_pages;i++){m.page=en_pages[i];m.focus=0;m.sensor=P_SENSOR_READY;m.timer_draft_focus_minutes=25;m.timer_draft_break_minutes=5;draw(d,&m,0,true);}
+ m.lang=P_LANG_ZH;
+ const p_page_t pages[]={P_HOME,P_FORTUNE,P_CARD,P_ALBUM,P_TIMER,P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_TIMER_RESET,P_ALARM,P_CONTROLLER,P_MAZE,P_MORE,P_DOWNLOAD_APP,P_TUTORIAL,P_SETTINGS,P_THEMES,P_INSTALLER};
+ const char *names[]={"01-home","02-fortune","04-card","05-album-empty","09-timer","10a-timer-settings","10b-focus","10c-break","11-reset","12-alarm","13-controller","13b-maze","14-more","14b-download-app","15-tutorial","17-settings","18-themes","40-install-confirm"};
  p_card_info_t card={.ready=true,.ble_ready=true};fixture_card(card);
  for(unsigned i=0;i<sizeof pages/sizeof *pages;i++){
   m.page=pages[i];m.focus=0;m.sensor=P_SENSOR_READY;m.timer_draft_focus_minutes=25;m.timer_draft_break_minutes=5;
@@ -179,7 +221,7 @@ int main(int argc,char **argv){
  snprintf(card.title,sizeof card.title,"像素画师");snprintf(card.intro,sizeof card.intro,"收集沿途的星光");card.connected=true;fixture_card(card);CAP("06-card-synced",0);
  assert(has_text(scene,card.name)&&has_text(scene,card.title)&&has_text(scene,card.intro)&&has_text(scene,"电子相册")&&has_text(scene,"修改名片")&&!has_text(scene,"PASSPORT")&&!has_text(scene,"AI PASSPORT"));
  m.page=P_CARD_CONNECT;fixture_has_binding(false);CAP("06a-card-connect",0);
- assert(has_corner_return(scene)&&has_text(scene,"扫描二维码，\n连接小程序，\n修改名片信息。"));
+ assert(has_corner_return(scene)&&has_text(scene,"扫描二维码，\n用 APP/小程序\n修改名片信息。"));
  fixture_has_binding(true);CAP("qa-demo-binding",0);
  m.page=P_ALBUM;CAP("qa-demo-binding-album",0);assert(has_text(scene,"目前没有照片")&&!p_ui_photo_generation());
  fixture_has_binding(false);
@@ -220,16 +262,16 @@ int main(int argc,char **argv){
  m.page=P_FORTUNE;m.fortune.revealed=true;m.focus=0;CAP("03-fortune-result",0);
  for(unsigned i=0;i<p_answer_count;i++){m.fortune.index=i;draw(d,&m,0,true);}
  m.fortune.revealed=false;m.sensor=P_SENSOR_MISSING;CAP("03c-sensor-missing",0);
- fresh(&m);m.page=P_TIMER;m.timer_state=P_TIMER_RUNNING;m.deadline_ms=m.remaining_ms=1500000;CAP("10-timer-running",123000);
+ fresh_zh(&m);m.page=P_TIMER;m.timer_state=P_TIMER_RUNNING;m.deadline_ms=m.remaining_ms=1500000;CAP("10-timer-running",123000);
  /* Face-down hints appear only with a working motion sensor (Motion edition). */
  assert(!has_text(scene,"屏幕扣下熄屏 · 翻开查看"));
  m.sensor=P_SENSOR_READY;CAP("10-timer-running-face",123000);assert(has_text(scene,"屏幕扣下熄屏 · 翻开查看"));
  m.timer_state=P_TIMER_PAUSED;m.remaining_ms=900000;CAP("10-timer-paused-face",0);assert(has_text(scene,"屏幕扣下继续专注"));
- fresh(&m);m.page=P_TIMER;m.sensor=P_SENSOR_MISSING;CAP("09-timer-standard",0);
+ fresh_zh(&m);m.page=P_TIMER;m.sensor=P_SENSOR_MISSING;CAP("09-timer-standard",0);
  assert(has_text(scene,"上中切换 · 下键确认")&&!has_text(scene,"屏幕扣下开始专注"));
  m.sensor=P_SENSOR_READY;CAP("09-timer-face",0);assert(has_text(scene,"屏幕扣下开始专注"));
  m.page=P_ALARM;m.alarm_active=true;CAP("12-alarm-face",0);assert(has_text(scene,"屏幕扣下开始休息"));
- fresh(&m);m.page=P_FORTUNE;m.sensor=P_SENSOR_READY;
+ fresh_zh(&m);m.page=P_FORTUNE;m.sensor=P_SENSOR_READY;
  for(unsigned f=0;f<7;f++){char name[40];m.fortune.progress_ms=f*205;m.revision++;
   snprintf(name,sizeof name,"03-shake-%u",f);draw(d,&m,12000+f*205,false);no_trail(d,scene);save_pixels(argv[1],name);}
  memcpy(incremental,pixels,sizeof pixels);draw(d,&m,25000,false);
@@ -248,7 +290,7 @@ int main(int argc,char **argv){
  m.page=P_ALARM;m.audio_error=true;draw(d,&m,0,true);assert(has_text(scene,"铃声暂不可用"));
  /* Every screen/focus in each theme, plus live 48KiB redraw/photograph checks. */
  for(unsigned theme=0;theme<P_THEME_COUNT;theme++){
-  char name[80];fresh(&m);m.theme=(p_theme_t)theme;card.has_photo=false;fixture_card(card);
+  char name[80];fresh_zh(&m);m.theme=(p_theme_t)theme;card.has_photo=false;fixture_card(card);
   for(unsigned i=0;i<sizeof pages/sizeof *pages;i++){
    m.page=pages[i];m.focus=0;m.sensor=P_SENSOR_READY;m.timer_draft_focus_minutes=25;m.timer_draft_break_minutes=5;
    snprintf(name,sizeof name,"theme-%u-%s",theme,names[i]);CAP(name,0);
@@ -262,23 +304,24 @@ int main(int argc,char **argv){
   m.page=P_ALBUM;snprintf(name,sizeof name,"qa-theme-%u-album",theme);CAP(name,0);fixture_has_binding(false);
   m.page=P_CARD_CONNECT;m.card_connection_dialog=true;m.focus=0;
   snprintf(name,sizeof name,"theme-%u-connected",theme);CAP(name,0);
-  assert(has_text(scene,"小程序已连接")&&has_text(scene,"返回名片")&&has_text(scene,"取消"));
+  assert(has_text(scene,"已连接")&&!has_text(scene,"小程序已连接")&&has_text(scene,"返回名片")&&has_text(scene,"取消"));
   m.focus=1;draw(d,&m,0,true);m.card_connection_dialog=false;
   m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;m.pad=(p_pad_view_t){.advertising=true,.name="Passport-A7B2"};
   snprintf(name,sizeof name,"theme-%u-race-pair",theme);CAP(name,0);
-  assert(has_text(scene,"体感游戏专区")&&has_text(scene,"点击「连接手柄」并选择")&&has_text(scene,"Passport-A7B2"));
+  assert(has_text(scene,"进入 AI PASSPORT 官网\n或 APP 体感游戏专区\n点击「连接手柄」并选择")&&has_text(scene,"Passport-A7B2"));
   m.pad.linked=true;snprintf(name,sizeof name,"theme-%u-pad-linked",theme);CAP(name,0);
   assert(has_text(scene,"在网页上选择游戏")&&has_text(scene,"长按下键 3 秒退出")&&!has_text(scene,"Passport-A7B2"));
-  m.pad.slot=1;m.pad.mode=PAD_RACE_AXES;m.pad.has_screen=true;m.pad.screen=(pad_screen_t){.line={"BAY RUN / GARAGE","CAR","MID: ENTER"}};
+  m.pad.slot=1;m.pad.mode=PAD_RACE_AXES;m.pad.has_screen=true;m.pad.screen=(pad_screen_t){.line={"P1 / GARAGE","CAR","MID: ENTER"}};
   snprintf(name,sizeof name,"theme-%u-race-live",theme);CAP(name,0);
-  /* The racing page's own widget scene, landscape with the keys along the bottom. */
+  assert(has_text(scene,"P1 海湾车库")&&has_text(scene,"车型")&&has_text(scene,"中键进入"));
+  /* Legacy English widget payloads are translated to Chinese on-device too. */
   m.pad.screen=(pad_screen_t){.line={"P1 LAP 2/3 POS 2/6","88 KM/H","ITEM: BOOST"}};
   m.pad.layout=(pad_layout_t){.count=5,.rotation=1,.revision=1,.widget={
    {PAD_W_BAR,0,100,"STEER"},{PAD_W_BAR,1,100,"GAS"},{PAD_W_NUMBER,2,0,"KM/H"},
    {PAD_W_KEYS,0,0,"ITEM|R >|< L"},{PAD_W_GUARD,PAD_SRC_ROLL,70,"KEYS DOWN!"}}};
   m.pad.values[0]=-40;m.pad.values[1]=75;m.pad.values[2]=88;m.pad_axes_valid=true;m.pad_roll=5;
   snprintf(name,sizeof name,"theme-%u-race-widgets",theme);CAP(name,0);
-  assert(lv_display_get_horizontal_resolution(d)==320&&has_text(scene,"ITEM")&&has_text(scene,"88")&&has_text(scene,"STEER"));
+  assert(lv_display_get_horizontal_resolution(d)==320&&has_text(scene,"道具")&&has_text(scene,"88")&&has_text(scene,"转向")&&has_text(scene,"油门")&&has_text(scene,"时速"));
   m.pad.values[2]=123;m.pressed[P_BOTTOM]=true;draw(d,&m,20,false);no_trail(d,scene);assert(has_text(scene,"123"));
   m.pressed[P_BOTTOM]=false;
   if(!theme){
@@ -287,7 +330,7 @@ int main(int argc,char **argv){
    m.pad_roll=5;for(unsigned f=0;f<11;f++){draw(d,&m,400+f*20,false);}no_trail(d,scene);
    m.pad.layout.rotation=3;m.revision++;CAP("pad-widget-rot3",0);assert(lv_display_get_horizontal_resolution(d)==320);
    m.pad.layout.rotation=0;m.pad.layout.revision=2;m.revision++;CAP("pad-widget-rot0",0);
-   assert(lv_display_get_horizontal_resolution(d)==240&&has_text(scene,"< L"));
+   assert(lv_display_get_horizontal_resolution(d)==240&&has_text(scene,"左"));
    m.pad.layout.rotation=1;m.pad_hold_since=1000;m.pressed[P_BOTTOM]=true;m.pad_exit_hint=true;m.revision++;
    for(unsigned f=0;f<4;f++){draw(d,&m,1600+f*700,false);no_trail(d,scene);}
    assert(has_text(scene,"继续按住退出…"));save_pixels(argv[1],"pad-widget-exit");
@@ -297,7 +340,9 @@ int main(int argc,char **argv){
   assert(lv_display_get_horizontal_resolution(d)==240&&lv_display_get_vertical_resolution(d)==320);
   m.pad=(p_pad_view_t){0};m.pad_axes_valid=false;m.pad_roll=0;
   m.page=P_MORE;m.focus=2;snprintf(name,sizeof name,"theme-%u-install-menu",theme);CAP(name,0);
-  assert(has_text(scene,"通过 APP/小程序\n换一个玩法")&&!has_text(scene,"玩法教程")&&!has_text(scene,"按键指南"));
+  assert(has_text(scene,"新手教程")&&has_text(scene,"换一个玩法")&&has_text(scene,"下载 APP")&&!has_text(scene,"玩法教程")&&!has_text(scene,"按键指南"));
+  m.page=P_DOWNLOAD_APP;m.focus=0;snprintf(name,sizeof name,"theme-%u-download-app",theme);CAP(name,0);
+  assert(has_corner_return(scene)&&has_text(scene,"下载 APP")&&has_text(scene,"扫码前往官网下载"));
   m.page=P_INSTALLER;m.installer_confirmed=false;m.focus=0;snprintf(name,sizeof name,"theme-%u-install-confirm",theme);CAP(name,0);
   m.installer_confirmed=true;snprintf(name,sizeof name,"theme-%u-install-opening",theme);CAP(name,0);m.installer_confirmed=false;
   m.page=P_INSTALLER;m.installer_failed=true;m.focus=0;snprintf(name,sizeof name,"theme-%u-install-error",theme);CAP(name,0);m.installer_failed=false;
@@ -310,32 +355,38 @@ int main(int argc,char **argv){
   m.fortune.drawn=true;m.fortune_drawn_at=40000;m.revision++;draw(d,&m,40300,false);if(theme)fortune_jar_bounds(scene);
   no_trail(d,scene);snprintf(name,sizeof name,"theme-%u-drawn",theme);save_pixels(argv[1],name);m.fortune.drawn=false;
   m.page=P_ALBUM;card.has_photo=true;card.photo_generation=100+theme;fixture_card(card);draw(d,&m,0,true);full_photo_pixels();
-  fresh(&m);m.theme=(p_theme_t)theme;m.page=P_HOME;m.focus=4;
-  snprintf(name,sizeof name,"theme-%u-controller-home",theme);CAP(name,0);assert(has_text(scene,"体感手柄")&&has_text(scene,"新手教程")&&!has_text(scene,"多人房间"));
-  m.focus=3;snprintf(name,sizeof name,"theme-%u-tutorial-home",theme);CAP(name,0);
+  fresh_zh(&m);m.theme=(p_theme_t)theme;m.page=P_HOME;m.focus=4;
+  snprintf(name,sizeof name,"theme-%u-controller-home",theme);CAP(name,0);assert(has_text(scene,"体感手柄")&&has_text(scene,"重力迷宫")&&!has_text(scene,"新手教程")&&!has_text(scene,"多人房间"));
+  m.focus=3;snprintf(name,sizeof name,"theme-%u-maze-home",theme);CAP(name,0);
   m.page=P_TUTORIAL;snprintf(name,sizeof name,"theme-%u-tutorial",theme);CAP(name,0);m.page=P_HOME;m.focus=4;
   m.page=P_PAD_PLAY;m.sensor=P_SENSOR_MISSING;snprintf(name,sizeof name,"theme-%u-pad-sensor-silent",theme);CAP(name,0);
   assert(has_text(scene,"体感传感器未响应")&&!has_text(scene,"需要 Motion 版"));
   /* A standard Passport on this firmware: same six entries, Motion-only ones explain themselves. */
-  fresh(&m);m.theme=(p_theme_t)theme;p_model_hardware(&m,false);m.page=P_HOME;m.focus=0;
+  fresh_zh(&m);m.theme=(p_theme_t)theme;p_model_hardware(&m,false);m.page=P_HOME;m.focus=0;
   snprintf(name,sizeof name,"theme-%u-std-home",theme);CAP(name,0);
-  assert(has_text(scene,"即刻开玩")&&!has_text(scene,"Motion Play")&&has_text(scene,"此项需要 Motion 版")&&has_text(scene,"摇一摇抽签"));
-  m.focus=4;snprintf(name,sizeof name,"theme-%u-std-home-pad",theme);CAP(name,0);assert(has_text(scene,"此项需要 Motion 版"));
+  assert(has_text(scene,"即刻开玩")&&!has_text(scene,"Motion Play")&&has_text(scene,"答案之书")&&has_text(scene,"小熊跑酷"));
+  m.focus=4;snprintf(name,sizeof name,"theme-%u-std-home-pad",theme);CAP(name,0);assert(has_text(scene,"小熊跑酷"));
   m.focus=2;snprintf(name,sizeof name,"theme-%u-std-home-timer",theme);CAP(name,0);
   assert(has_text(scene,"上中切换 · 下键确认")&&!has_text(scene,"此项需要 Motion 版"));
   p_input(&m,P_MIDDLE,P_PRESS,1,0);p_input(&m,P_MIDDLE,P_RELEASE,2,0);p_input(&m,P_BOTTOM,P_PRESS,3,0);p_input(&m,P_BOTTOM,P_RELEASE,4,0);
-  assert(m.page==P_TUTORIAL);snprintf(name,sizeof name,"theme-%u-std-tutorial",theme);CAP(name,0);
-  assert(has_image(scene,&p_art_guide_qr_standard)&&!has_image(scene,&p_art_guide_qr)&&has_text(scene,"扫一扫看教程"));
+  assert(m.page==P_MAZE);snprintf(name,sizeof name,"theme-%u-std-maze",theme);CAP(name,0);
+  assert(has_text(scene,"需要 Motion 版"));
   p_back(&m,5);m.focus=4;p_input(&m,P_BOTTOM,P_PRESS,6,0);p_input(&m,P_BOTTOM,P_RELEASE,7,0);
   assert(m.page==P_PAD_PLAY&&m.sensor==P_SENSOR_MISSING);snprintf(name,sizeof name,"theme-%u-std-pad",theme);CAP(name,0);
-  assert(has_text(scene,"需要 Motion 版")&&has_text(scene,"这台设备没有体感传感器")&&has_text(scene,"其他功能都能正常使用")&&has_corner_return(scene));
+  assert(has_text(scene,"障碍躲避")&&has_text(scene,"开始冒险"));
   p_back(&m,8);m.focus=0;p_input(&m,P_BOTTOM,P_PRESS,9,0);p_input(&m,P_BOTTOM,P_RELEASE,10,0);
   assert(m.page==P_FORTUNE&&m.sensor==P_SENSOR_MISSING);snprintf(name,sizeof name,"theme-%u-std-fortune",theme);CAP(name,0);
-  assert(has_text(scene,"需要 Motion 版")&&!has_text(scene,"先想好你的问题")&&has_corner_return(scene));
+  assert(has_text(scene,"THE BOOK OF ANSWERS")&&has_text(scene,"按住上键提问，说完松开")&&has_text(scene,"下键返回"));
+  if(theme==0){
+   m.ab.state=P_AB_LISTENING;m.ab.level=700;CAP("theme-0-std-ab-listen",250);
+   m.ab.state=P_AB_TOO_SHORT;CAP("theme-0-std-ab-short",0);
+   m.ab.state=P_AB_ANSWER;m.ab.answer_index=0;CAP("theme-0-std-ab-answer",0);
+   m.ab.state=P_AB_IDLE;
+  }
   m.page=P_TIMER;snprintf(name,sizeof name,"theme-%u-std-timer",theme);CAP(name,0);
   assert(has_text(scene,"上中切换 · 下键确认")&&!has_text(scene,"屏幕扣下开始专注"));
   m.page=P_TIMER_RESET;m.focus=1;snprintf(name,sizeof name,"theme-%u-std-reset",theme);CAP(name,0);assert(has_text(scene,"按「开始」再计时"));
-  fresh(&m);m.theme=(p_theme_t)theme;m.page=P_TUTORIAL;draw(d,&m,0,true);assert(has_image(scene,&p_art_guide_qr)&&!has_image(scene,&p_art_guide_qr_standard));
+  fresh_zh(&m);m.theme=(p_theme_t)theme;m.page=P_TUTORIAL;draw(d,&m,0,true);assert(has_text(scene,"扫一扫看教程"));
   m.page=P_HOME;m.focus=4;
   m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;strcpy(m.pad.name,"Passport-1234");m.pad.advertising=true;
   snprintf(name,sizeof name,"theme-%u-pad-pair",theme);CAP(name,0);
@@ -356,11 +407,11 @@ int main(int argc,char **argv){
  /* The branded splash is identical in all themes, including pink's light UI. */
  unsigned char reference_boot[240*320*3];
  for(unsigned t=0;t<P_THEME_COUNT;t++){
-  fresh(&m);m.theme=(p_theme_t)t;p_boot_begin(&m);p_boot_visible(&m,0);draw(d,&m,2600,true);plain_boot_pixels(2600);
+  fresh_zh(&m);m.theme=(p_theme_t)t;p_boot_begin(&m);p_boot_visible(&m,0);draw(d,&m,2600,true);plain_boot_pixels(2600);
   if(!t)memcpy(reference_boot,pixels,sizeof pixels);else assert(!memcmp(reference_boot,pixels,sizeof pixels));
   char name[40];snprintf(name,sizeof name,"theme-%u-boot",t);save_pixels(argv[1],name);
  }
- fresh(&m);
+ fresh_zh(&m);
  for(unsigned i=0;i<1000;i++){m.theme=(p_theme_t)(i%P_THEME_COUNT);m.page=pages[i%(sizeof pages/sizeof *pages)];m.focus=(uint8_t)(i%p_menu_count(&m));draw(d,&m,i*50,true);lv_tick_inc(50);lv_timer_handler();}
  ;lv_mem_monitor_t mem;lv_mem_monitor(&mem);assert(mem.free_size>10000);
  printf("Native 240x320, %u answers, three controller themes and full UI sweep. Heap free=%lu, peak=%lu.\n",p_answer_count,(unsigned long)mem.free_size,(unsigned long)mem.max_used);

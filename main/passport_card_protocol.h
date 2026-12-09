@@ -11,6 +11,16 @@ typedef struct {
 } card_frame_t;
 uint32_t card_crc32_seed(uint32_t seed, const void *data, size_t size);
 uint32_t card_crc32(const void *data, size_t size);
+/* Wire frame types and control opcodes. */
+enum {
+  CARD_TYPE_CONFIG = 1,
+  CARD_TYPE_IMAGE = 2,
+  CARD_TYPE_SCORE = 3,
+  CARD_TYPE_CONTROL = 7
+};
+enum {
+  CARD_CONTROL_ENTER_INSTALLER = 1
+};
 /* Default-demo wire statuses, unchanged. */
 enum {
   CARD_ACK = 0,

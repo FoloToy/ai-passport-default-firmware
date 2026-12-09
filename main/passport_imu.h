@@ -1,6 +1,6 @@
 #pragma once
 #include "passport_pad.h"
-typedef enum { IMU_OFF, IMU_FORTUNE, IMU_DUEL, IMU_PROBE, IMU_PAD, IMU_TIMER } p_imu_mode_t;
+typedef enum { IMU_OFF, IMU_FORTUNE, IMU_DUEL, IMU_PROBE, IMU_PAD, IMU_TIMER, IMU_MAZE } p_imu_mode_t;
 typedef struct {
     p_sensor_status_t status;
     unsigned shake_ms;
