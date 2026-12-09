@@ -271,6 +271,6 @@ void app_main(void){
             logged_page=model.page;
         }
         if(spent>=120)ESP_LOGW("passport","slow loop %ums page=%u",(unsigned)spent,(unsigned)model.page);
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(pdMS_TO_TICKS(!model.standard_hw && model.page==P_PAD_PLAY ? 5 : 20));
     }
 }

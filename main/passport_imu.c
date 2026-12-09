@@ -83,8 +83,9 @@ static void worker(void *unused) {
         portEXIT_CRITICAL(&lock);
         if(opened && (mode==IMU_PAD || mode==IMU_MAZE)){
             TickType_t tick=xTaskGetTickCount();
-            if(tick-sample_tick>pdMS_TO_TICKS(40))sample_tick=tick;
-            vTaskDelayUntil(&sample_tick,pdMS_TO_TICKS(20));
+            TickType_t period=pdMS_TO_TICKS(mode==IMU_PAD?10:20);
+            if(tick-sample_tick>period*2)sample_tick=tick;
+            vTaskDelayUntil(&sample_tick,period);
         }else ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(!opened?150:mode==IMU_TIMER?100:15));
     }
 }

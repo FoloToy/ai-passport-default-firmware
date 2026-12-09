@@ -29,6 +29,87 @@ static bool table_md5(uint8_t *table, bool create)
     return false;
 }
 
+static bool has_ascii(const uint8_t *buf, size_t len, const char *needle)
+{
+    size_t n = strlen(needle);
+    if (n == 0 || len < n) return false;
+    for (size_t i = 0; i + n <= len; i++) {
+        if (!memcmp(buf + i, needle, n)) return true;
+    }
+    return false;
+}
+
+static bool is_valid_cardid_nvs_page0(const uint8_t page[4096])
+{
+    /* Active (0xFFFFFFFE) or Full (0xFFFFFFFC) ESP-IDF NVS page header + folotoy-key / DeviceKey. */
+    if ((page[0] != 0xfe && page[0] != 0xfc) || page[1] != 0xff || page[2] != 0xff || page[3] != 0xff) return false;
+    if (page[8] != 0xfe && page[8] != 0xff) return false;
+    return has_ascii(page, 4096, "DeviceKey") || has_ascii(page, 4096, "folotoy-key");
+}
+
+static esp_err_t sha256_flash_region(uint32_t addr, uint32_t size, uint8_t *buf, uint8_t out[32])
+{
+    mbedtls_sha256_context ctx;
+    mbedtls_sha256_init(&ctx);
+    esp_err_t err = mbedtls_sha256_starts(&ctx, 0) ? ESP_FAIL : ESP_OK;
+    for (uint32_t off = 0; err == ESP_OK && off < size; off += 4096) {
+        err = esp_flash_read(NULL, buf, addr + off, 4096);
+        if (err == ESP_OK && mbedtls_sha256_update(&ctx, buf, 4096)) err = ESP_FAIL;
+    }
+    if (err == ESP_OK && mbedtls_sha256_finish(&ctx, out)) err = ESP_FAIL;
+    mbedtls_sha256_free(&ctx);
+    return err;
+}
+
+static esp_err_t copy_and_verify_cardid(uint32_t src, uint32_t dst, uint8_t *buf)
+{
+    uint8_t src_sha[32], dst_sha[32];
+    esp_err_t err = sha256_flash_region(src, INSTALL_ID_VAULT_SIZE, buf, src_sha);
+    if (err != ESP_OK) return err;
+    err = sha256_flash_region(dst, INSTALL_ID_VAULT_SIZE, buf, dst_sha);
+    if (err == ESP_OK && !memcmp(src_sha, dst_sha, 32)) return ESP_OK;
+    err = esp_flash_erase_region(NULL, dst, INSTALL_ID_VAULT_SIZE);
+    for (uint32_t off = 0; err == ESP_OK && off < INSTALL_ID_VAULT_SIZE; off += 4096) {
+        err = esp_flash_read(NULL, buf, src + off, 4096);
+        if (err == ESP_OK) err = esp_flash_write(NULL, buf, dst + off, 4096);
+    }
+    if (err == ESP_OK) err = sha256_flash_region(dst, INSTALL_ID_VAULT_SIZE, buf, dst_sha);
+    if (err == ESP_OK && memcmp(src_sha, dst_sha, 32)) err = ESP_ERR_INVALID_CRC;
+    return err;
+}
+
+/* Vault intact legacy_cardid (0x356000) into 0x6b4000..0x6b7fff before writing >3.27 MiB apps. */
+static esp_err_t ensure_identity_vaulted(uint8_t *buf)
+{
+    esp_err_t err = esp_flash_read(NULL, buf, PASSPORT_ID_START, 4096);
+    if (err != ESP_OK) return err;
+    if (!is_valid_cardid_nvs_page0(buf)) return ESP_OK; /* Already running a vaulted large app or blank; preserve existing vault. */
+#ifdef ESP_LOGI
+    ESP_LOGI(TAG, "Vaulting legacy_cardid 0x%x -> 0x%x", (unsigned)PASSPORT_ID_START, (unsigned)INSTALL_ID_VAULT_START);
+#endif
+    return copy_and_verify_cardid(PASSPORT_ID_START, INSTALL_ID_VAULT_START, buf);
+}
+
+/* When returning to a <=3.27 MiB app (or official default firmware), restore legacy_cardid from vault if needed. */
+static esp_err_t restore_identity_from_vault_if_needed(uint8_t *buf)
+{
+    esp_err_t err = esp_flash_read(NULL, buf, PASSPORT_ID_START, 4096);
+    if (err != ESP_OK) return err;
+    if (is_valid_cardid_nvs_page0(buf)) return ESP_OK;
+    err = esp_flash_read(NULL, buf, INSTALL_ID_VAULT_START, 4096);
+    if (err != ESP_OK) return err;
+    if (!is_valid_cardid_nvs_page0(buf)) return ESP_OK;
+#ifdef ESP_LOGI
+    ESP_LOGI(TAG, "Restoring legacy_cardid from vault 0x%x -> 0x%x", (unsigned)INSTALL_ID_VAULT_START, (unsigned)PASSPORT_ID_START);
+#endif
+    return copy_and_verify_cardid(INSTALL_ID_VAULT_START, PASSPORT_ID_START, buf);
+}
+
+static bool range_writable(const install_layout_t *plan, uint32_t at, uint32_t size)
+{
+    return plan->vault_identity ? install_writable_vaulted(at, size) : install_writable(at, size);
+}
+
 /* Called before any partition lookup. Interrupted writes always boot Recovery. */
 esp_err_t wifi_install_repair_table(void)
 {
@@ -134,7 +215,7 @@ static esp_err_t transfer_pass(const install_source_t *work,install_layout_t *pl
             uint32_t left=at>part->source?at:part->source,right=end<part->source+size?end:part->source+size;
             if(left>=right)continue;
             uint32_t dest=part->target+(left-part->source);
-            if(!install_writable(dest,right-left)){err=ESP_ERR_INVALID_SIZE;break;}
+            if(!range_writable(plan,dest,right-left)){err=ESP_ERR_INVALID_SIZE;break;}
             err=esp_flash_write(NULL,buf+(left-at),dest,right-left);
             if(err!=ESP_OK)break;
         }
@@ -189,6 +270,7 @@ esp_err_t installer_apply(const install_source_t *work,install_progress_t progre
         memcpy(plan->table,table,INSTALL_TABLE_SIZE);
     }else if(!table_md5(plan->table,true)){err=ESP_ERR_INVALID_CRC;goto done;}
     err=begin_install();
+    if(err==ESP_OK && plan->vault_identity)err=ensure_identity_vaulted(buffer);
     for(unsigned i=0;err==ESP_OK && i<plan->count;i++){
         const install_part_t *part=&plan->parts[i];
         if(part->preserve)continue;
@@ -199,9 +281,10 @@ esp_err_t installer_apply(const install_source_t *work,install_progress_t progre
             if(bytes>work->total_size-part->source)bytes=work->total_size-part->source;
         }
         bytes=(bytes+0xfff)&~0xfffu;
-        err=install_writable(part->target,bytes)?esp_flash_erase_region(NULL,part->target,bytes):ESP_ERR_INVALID_SIZE;
+        err=range_writable(plan,part->target,bytes)?esp_flash_erase_region(NULL,part->target,bytes):ESP_ERR_INVALID_SIZE;
     }
     if(err==ESP_OK)err=transfer_pass(work,plan,table,&app_bytes,true,buffer,progress);
+    if(err==ESP_OK && !plan->vault_identity)err=restore_identity_from_vault_if_needed(buffer);
     if(err==ESP_OK){
         esp_partition_pos_t pos={.offset=APP_OFFSET,.size=plan->app_size};
         esp_image_metadata_t metadata={0};err=esp_image_verify(ESP_IMAGE_VERIFY,&pos,&metadata);
