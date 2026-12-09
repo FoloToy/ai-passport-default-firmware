@@ -5,6 +5,8 @@
 #include "passport_content.h"
 #include "passport_ui.h"
 #include "passport_audio.h"
+#include "passport_card.h"
+#include "passport_rtttl.h"
 #include "passport_storage.h"
 #include "passport_power.h"
 #include "passport_runtime.h"
@@ -85,6 +87,9 @@ void app_main(void){
     else if(esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_UNDEFINED)p_boot_begin(&model);
     ESP_LOGI("passport","start page=%u focus=%u installer_return=%u",(unsigned)model.page,(unsigned)model.focus,return_focus);
     model.audio_error=!p_audio_init();
+    static char boot_rtttl[P_RTTTL_MAX];
+    size_t boot_rtttl_len=p_card_load_boot_score(boot_rtttl,sizeof boot_rtttl);
+    if(boot_rtttl_len)p_audio_set_boot_score(boot_rtttl,boot_rtttl_len);
     inputs=xQueueCreate(32,sizeof(input_t));
     if(!inputs){ESP_LOGE("passport","Cannot allocate input queue");return;}
     /* Returning from the installer: keep its last frame lit until ours is drawn. */
@@ -124,6 +129,12 @@ void app_main(void){
         p_tick(&model,now);
         if(boot_was_active&&model.page!=P_BOOT)p_audio_stop_boot();
         activity=p_runtime_update(&runtime,now)||activity;
+        size_t updated_score_len=0;bool preview_score=false;
+        if(p_card_take_score_update(boot_rtttl,sizeof boot_rtttl,&updated_score_len,&preview_score)){
+            p_audio_set_boot_score(boot_rtttl,updated_score_len);
+            if(preview_score&&updated_score_len)p_audio_play_score(boot_rtttl,updated_score_len,p_volume_percent(&model));
+            else if(!updated_score_len)p_audio_stop();
+        }
         now=now_ms();
         bool shaking_page=model.page==P_FORTUNE&&!model.fortune.revealed&&!model.fortune.drawn;
         p_imu_mode_t motion_mode=model.standard_hw?IMU_OFF:shaking_page?IMU_FORTUNE:

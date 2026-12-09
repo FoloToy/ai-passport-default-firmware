@@ -1,6 +1,7 @@
 #include "passport_audio.h"
 #include "passport_chime.h"
 #include "passport_boot_audio.h"
+#include "passport_rtttl.h"
 #include "passport_duel.h"
 #include "hr_core.h"
 #include "bsp_audio.h"
@@ -17,13 +18,15 @@ _Static_assert(P_BOOT_AUDIO_HZ == P_CHIME_HZ && P_BOOT_AUDIO_CHUNK == HR_SAMPLES
                "local audio shares the 16 kHz / 320-sample stream");
 typedef struct { uint8_t data[P_AUDIO_BYTES]; uint32_t generation, at; } audio_frame_t;
 typedef struct {
-    bool room, paused, chime, boot, duel, duel_shake;
+    bool room, paused, chime, boot, rtttl, duel, duel_shake;
     uint8_t cue;
     uint32_t duel_go, duel_id;
     uint8_t volume, chime_volume, shake_volume;
     uint32_t shake_at;
     uint32_t tx, rx, chime_serial, pause_serial, boot_at;
 } audio_control_t;
+static char boot_score[P_RTTTL_MAX], active_score[P_RTTTL_MAX], worker_score[P_RTTTL_MAX];
+static size_t boot_score_len, active_score_len;
 extern const unsigned p_duel_clip_samples[4];
 extern const uint8_t *const p_duel_clip[4];
 static uint32_t heard_id,heard_at;
@@ -93,7 +96,7 @@ static bool duel_stream(audio_control_t c,cue_player_t *player,int16_t *pcm) {
     return true;
 }
 static bool boot_expired(audio_control_t c) {
-    return c.boot && (uint32_t)(now_ms()-c.boot_at)>=3300u;
+    return c.boot && !c.rtttl && (uint32_t)(now_ms()-c.boot_at)>=3300u;
 }
 static bool local_requested(audio_control_t c) {
     return c.chime && !boot_expired(c) && c.chime_serial != atomic_load(&finished_chime);
@@ -142,9 +145,10 @@ static void discard(QueueHandle_t queue, unsigned count) {
 static void worker(void *unused) {
     (void)unused;
     int16_t pcm[HR_SAMPLES];
-    bool initialized=false, opened=false, local_chime=false, local_boot=false, closing=false;
+    bool initialized=false, opened=false, local_chime=false, local_boot=false, local_rtttl=false, closing=false;
     p_cue_t local_cue=P_CUE_NONE;
     p_boot_audio_t boot_audio={0};
+    p_rtttl_player_t rtttl_player={0};
     cue_player_t cues={0};
     uint32_t seen_chime=0, offset=0, last_tx=0, last_rx=0;
     uint32_t retry_at=0;
@@ -162,7 +166,18 @@ static void worker(void *unused) {
         }
         if(c.chime_serial!=seen_chime) {
             seen_chime=c.chime_serial; local_chime=c.chime && c.chime_volume>0;
-            local_boot=c.boot;local_cue=c.boot?P_CUE_NONE:(p_cue_t)c.cue;boot_audio=(p_boot_audio_t){0};offset=0;
+            local_boot=c.boot;local_rtttl=c.rtttl;
+            local_cue=(c.boot||c.rtttl)?P_CUE_NONE:(p_cue_t)c.cue;
+            boot_audio=(p_boot_audio_t){0};offset=0;
+            if(local_chime && local_rtttl) {
+                size_t score_len=0;
+                portENTER_CRITICAL(&control_lock);
+                score_len=active_score_len;
+                if(score_len>sizeof worker_score)score_len=sizeof worker_score;
+                if(score_len)memcpy(worker_score,active_score,score_len);
+                portEXIT_CRITICAL(&control_lock);
+                p_rtttl_player_init(&rtttl_player,worker_score,score_len);
+            }
         }
         if(c.paused) {
             local_chime=false;
@@ -229,7 +244,13 @@ static void worker(void *unused) {
         if(local_chime) {
             discard(tx_frames,4);discard(rx_frames,8);
             size_t count;
-            if(local_boot) count=p_boot_audio_next(&boot_audio,pcm,HR_SAMPLES);
+            if(local_rtttl) {
+                count=p_rtttl_player_next(&rtttl_player,pcm,HR_SAMPLES);
+                if(!count) {
+                    local_chime=false;atomic_store(&finished_chime,seen_chime);report(false);
+                    continue;
+                }
+            } else if(local_boot) count=p_boot_audio_next(&boot_audio,pcm,HR_SAMPLES);
             else if(local_cue) count=p_cue_render(local_cue,offset,pcm,HR_SAMPLES);
             else {
                 count=P_CHIME_SAMPLES-offset;
@@ -239,8 +260,8 @@ static void worker(void *unused) {
             // Local assets have measured headroom: boot15272 peak, bell6151.
             // Reserve3.5dB DAC headroom at100%: boot×1.4, bell×3.5.
             // Gain is output-only: source bytes, room and mic stay intact.
-            // Synthesized cues are rendered at output level already.
-            for(size_t i=0;!local_cue && i<count;i++) {
+            // Synthesized cues and RTTTL are rendered at output level already.
+            for(size_t i=0;!local_cue && !local_rtttl && i<count;i++) {
                 int32_t value=(int32_t)pcm[i]*7/(local_boot?5:2);
                 if(value>INT16_MAX)value=INT16_MAX;
                 if(value<INT16_MIN)value=INT16_MIN;
@@ -254,7 +275,9 @@ static void worker(void *unused) {
             bool failed=!count || bsp_audio_write(pcm,count*sizeof(int16_t))!=ESP_OK;
             if(failed) {report(true);closing=bsp_audio_close()!=ESP_OK;opened=closing;retry_at=now_ms()+500;}
             offset+=(uint32_t)count;
-            if(failed || offset>=(local_boot ? P_BOOT_AUDIO_SAMPLES : local_cue ? p_cue_samples(local_cue) : P_CHIME_SAMPLES)) {
+            bool done=local_rtttl ? rtttl_player.finished
+                                  : offset>=(local_boot ? P_BOOT_AUDIO_SAMPLES : local_cue ? p_cue_samples(local_cue) : P_CHIME_SAMPLES);
+            if(failed || done) {
                 local_chime=false;atomic_store(&finished_chime,seen_chime);
                 if(!failed)report(false);
             }
@@ -346,7 +369,32 @@ void p_audio_play(uint8_t volume) {
     if(volume>100)volume=100;
     portENTER_CRITICAL(&control_lock);
     if(!control.paused) {
-        control.boot=false;control.cue=P_CUE_NONE;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
+        control.boot=false;control.rtttl=false;control.cue=P_CUE_NONE;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
+    }
+    portEXIT_CRITICAL(&control_lock);
+}
+void p_audio_set_boot_score(const char *rtttl, size_t len) {
+    bool has_notes=false;
+    bool valid=rtttl && len && len<=sizeof boot_score && p_rtttl_valid(rtttl,len,&has_notes) && has_notes;
+    portENTER_CRITICAL(&control_lock);
+    if(valid) {
+        memcpy(boot_score,rtttl,len);
+        boot_score_len=len;
+    } else {
+        boot_score_len=0;
+    }
+    portEXIT_CRITICAL(&control_lock);
+}
+void p_audio_play_score(const char *rtttl, size_t len, uint8_t volume) {
+    if(!atomic_load(&ready))return;
+    bool has_notes=false;
+    if(!rtttl || !len || len>sizeof active_score || !p_rtttl_valid(rtttl,len,&has_notes) || !has_notes)return;
+    if(volume>100)volume=100;
+    portENTER_CRITICAL(&control_lock);
+    if(!control.paused) {
+        memcpy(active_score,rtttl,len);
+        active_score_len=len;
+        control.boot=false;control.rtttl=true;control.cue=P_CUE_NONE;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
     }
     portEXIT_CRITICAL(&control_lock);
 }
@@ -355,13 +403,13 @@ void p_audio_cue(p_cue_t cue,uint8_t volume) {
     if(volume>100)volume=100;
     portENTER_CRITICAL(&control_lock);
     if(!control.paused) {
-        control.boot=false;control.cue=(uint8_t)cue;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
+        control.boot=false;control.rtttl=false;control.cue=(uint8_t)cue;control.chime=volume>0;control.chime_volume=volume;control.chime_serial++;
     }
     portEXIT_CRITICAL(&control_lock);
 }
 void p_audio_stop(void) {
     portENTER_CRITICAL(&control_lock);
-    control.boot=false;control.chime=false;control.chime_serial++;
+    control.boot=false;control.rtttl=false;control.chime=false;control.chime_serial++;
     portEXIT_CRITICAL(&control_lock);
 }
 void p_audio_set_room(bool enabled,uint8_t volume) {
@@ -405,7 +453,7 @@ bool p_audio_busy(void) {
 bool p_audio_pause(void) {
     if(!atomic_load(&ready))return true;
     portENTER_CRITICAL(&control_lock);
-    control.paused=true;control.shake_volume=0;control.duel=false;control.boot=false;control.chime=false;control.chime_serial++;
+    control.paused=true;control.shake_volume=0;control.duel=false;control.boot=false;control.rtttl=false;control.chime=false;control.chime_serial++;
     uint32_t serial=++control.pause_serial;
     portEXIT_CRITICAL(&control_lock);
     uint32_t start=now_ms();
@@ -426,7 +474,12 @@ void p_audio_boot(uint8_t volume) {
     // Boot is lower priority than an already pending/running alarm or test
     // chime. Alarm requests use the same serial and replace boot immediately.
     if(!control.paused && !control.duel && !(local_requested(control) && !control.boot)) {
-        control.boot=true;control.cue=P_CUE_NONE;control.chime=volume>0;control.boot_at=now_ms();
+        bool custom=boot_score_len>0;
+        if(custom) {
+            memcpy(active_score,boot_score,boot_score_len);
+            active_score_len=boot_score_len;
+        }
+        control.boot=true;control.rtttl=custom;control.cue=P_CUE_NONE;control.chime=volume>0;control.boot_at=now_ms();
         control.chime_volume=volume;control.chime_serial++;
     }
     portEXIT_CRITICAL(&control_lock);
@@ -434,7 +487,7 @@ void p_audio_boot(uint8_t volume) {
 
 void p_audio_stop_boot(void) {
     portENTER_CRITICAL(&control_lock);
-    if(control.boot) {
+    if(control.boot && !control.rtttl) {
         control.boot=false;control.chime=false;control.chime_serial++;
     }
     portEXIT_CRITICAL(&control_lock);

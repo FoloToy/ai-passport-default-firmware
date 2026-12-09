@@ -30,6 +30,7 @@ static bool write_flash(void*user,uint32_t offset,const void*data,size_t n){
  for(size_t i=0;i<n;i++){assert((flash_bytes[offset+i]&input[i])==input[i]);flash_bytes[offset+i]&=input[i];}return true;
 }
 static bool save_profile(void*user,const card_profile_t*p){(void)user;saved=*p;return true;}
+static bool save_score(void*user,const char*s,size_t n){(void)user;(void)s;(void)n;return true;}
 static void notify(void*user,uint8_t type,uint8_t status){(void)user;assert(notice_count<1024);notices[notice_count][0]=type;notices[notice_count++][1]=status;}
 static void changed(void*user){(void)user;}
 static void perform_decode(bool avatar,uint32_t session){
@@ -45,7 +46,7 @@ static void decode(void*user,bool avatar,uint32_t session){
 static void init_state(void){
  card_flash_t flash={erase_flash,write_flash,NULL,flash_bytes,sizeof flash_bytes};
  assert(card_store_init(&store,flash));
- card_rx_ops_t ops={save_profile,notify,decode,changed,NULL};card_rx_init(&receiver,&store,&saved,ops);
+ card_rx_ops_t ops={save_profile,notify,decode,changed,NULL,NULL,save_score};card_rx_init(&receiver,&store,&saved,ops);
 }
 static void number(cJSON*object,const char*key,double value){assert(cJSON_AddNumberToObject(object,key,value));}
 static cJSON *image_state(bool avatar){
@@ -100,7 +101,7 @@ int main(void){
   else if(!strncmp(line,"RELEASE ",8)){uint32_t gen=(uint32_t)strtoul(line+8,NULL,10);assert(gen==pinned.generation);card_store_release(&store,gen);memset(&pinned,0,sizeof pinned);}
   else if(!strcmp(line,"DEFER_DECODE"))defer_decode=true;
   else if(!strcmp(line,"RUN_DECODE")){assert(have_deferred);have_deferred=false;defer_decode=false;perform_decode(deferred_avatar,deferred_session);}
-  else if(!strcmp(line,"STORE_OFFLINE")){memset(&store,0,sizeof store);store.active=store.staging=-1;card_rx_ops_t ops={save_profile,notify,decode,changed,NULL};card_rx_init(&receiver,&store,&saved,ops);card_rx_connect(&receiver);}
+  else if(!strcmp(line,"STORE_OFFLINE")){memset(&store,0,sizeof store);store.active=store.staging=-1;card_rx_ops_t ops={save_profile,notify,decode,changed,NULL,NULL,save_score};card_rx_init(&receiver,&store,&saved,ops);card_rx_connect(&receiver);}
   else if(!strcmp(line,"STORE_ONLINE")){init_state();card_rx_connect(&receiver);}
   else if(!strcmp(line,"FAIL_RESTORE"))fail_restore=true;
   else if(!strcmp(line,"CRASH_RESTORE"))crash_restore=true;

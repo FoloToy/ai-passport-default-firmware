@@ -28,6 +28,8 @@ void card_rx_disconnect(card_rx_t *r) {
   if (!++r->session)
     ++r->session;
   r->receiving = false;
+  r->score_receiving = false;
+  r->score_total = r->score_written = 0;
   r->pending_photo = 0;
   memset(&r->frame, 0, sizeof r->frame);
   if (!r->decoding)
@@ -51,6 +53,93 @@ static void dispatch(card_rx_t *r, uint8_t type, const uint8_t *p, size_t n) {
     notify(r, 1, status);
     return;
   }
+  if (type == CARD_TYPE_SCORE) {
+    if (!r->ops.save_score) {
+      notify(r, CARD_TYPE_SCORE, CARD_UNSUPPORTED);
+      return;
+    }
+    if (!n) {
+      notify(r, CARD_TYPE_SCORE, CARD_SEQUENCE);
+      return;
+    }
+    uint8_t op = p[0];
+    int status = CARD_SEQUENCE;
+    if (op == 0) {
+      if (r->receiving || r->decoding || r->pending_photo || r->score_receiving) {
+        notify(r, CARD_TYPE_SCORE, CARD_BUSY);
+        return;
+      }
+      if (n != 3) {
+        notify(r, CARD_TYPE_SCORE, CARD_SEQUENCE);
+        return;
+      }
+      uint16_t total = (uint16_t)((unsigned)p[1] | (unsigned)p[2] << 8);
+      if (!total)
+        status = CARD_FORMAT;
+      else if (total > P_RTTTL_MAX)
+        status = CARD_TOO_LONG;
+      else {
+        r->score_receiving = true;
+        r->score_total = total;
+        r->score_written = 0;
+        status = CARD_ACK;
+      }
+    } else if (op == 1) {
+      if (r->score_receiving) {
+        size_t chunk = n - 1;
+        if (chunk > (size_t)(r->score_total - r->score_written))
+          status = CARD_TOO_LONG;
+        else {
+          if (chunk)
+            memcpy(r->score_buf + r->score_written, p + 1, chunk);
+          r->score_written = (uint16_t)(r->score_written + chunk);
+          status = CARD_ACK;
+        }
+      }
+    } else if (op == 2 && n == 1 && r->score_receiving) {
+      r->score_receiving = false;
+      if (r->score_written != r->score_total) {
+        status = CARD_INCOMPLETE;
+      } else {
+        bool has_notes = false;
+        if (!p_rtttl_valid(r->score_buf, r->score_written, &has_notes)) {
+          status = CARD_FORMAT;
+        } else if (!r->ops.save_score(r->ops.user,
+                                      has_notes ? r->score_buf : "",
+                                      has_notes ? r->score_written : 0)) {
+          status = CARD_STORAGE;
+        } else {
+          status = CARD_DONE;
+        }
+      }
+      r->score_total = r->score_written = 0;
+    }
+    if (status != CARD_ACK && status != CARD_DONE) {
+      r->score_receiving = false;
+      r->score_total = r->score_written = 0;
+    }
+    notify(r, CARD_TYPE_SCORE, status);
+    if (op != 1 || status != CARD_ACK)
+      changed(r);
+    return;
+  }
+  if (type == CARD_TYPE_CONTROL) {
+    if (!n) {
+      notify(r, CARD_TYPE_CONTROL, CARD_SEQUENCE);
+      return;
+    }
+    if (n != 1 || p[0] != CARD_CONTROL_ENTER_INSTALLER || !r->ops.enter_installer) {
+      notify(r, CARD_TYPE_CONTROL, CARD_UNSUPPORTED);
+      return;
+    }
+    if (r->receiving || r->decoding || r->pending_photo || r->score_receiving) {
+      notify(r, CARD_TYPE_CONTROL, CARD_BUSY);
+      return;
+    }
+    notify(r, CARD_TYPE_CONTROL, CARD_DONE);
+    r->ops.enter_installer(r->ops.user);
+    return;
+  }
   if (type != 2) {
     notify(r, type, CARD_UNSUPPORTED);
     return;
@@ -62,7 +151,7 @@ static void dispatch(card_rx_t *r, uint8_t type, const uint8_t *p, size_t n) {
   uint8_t op = p[0];
   int status = CARD_SEQUENCE;
   if (op == 0) {
-    if (r->receiving || r->decoding || r->pending_photo) {
+    if (r->receiving || r->decoding || r->pending_photo || r->score_receiving) {
       notify(r, 2, CARD_BUSY);
       return;
     }
@@ -138,6 +227,12 @@ void card_rx_tick(card_rx_t *r, uint32_t now) {
     r->receiving = false;
     card_store_abort(r->store);
     notify(r, 2, CARD_TIMEOUT);
+    changed(r);
+  }
+  if (r->score_receiving && (uint32_t)(now - r->at) > 10000) {
+    r->score_receiving = false;
+    r->score_total = r->score_written = 0;
+    notify(r, CARD_TYPE_SCORE, CARD_TIMEOUT);
     changed(r);
   }
 }

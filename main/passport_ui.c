@@ -1,6 +1,7 @@
 #include "passport_ui.h"
 #include "passport_content.h"
 #include "passport_card.h"
+#include "passport_pad_zh.h"
 #include "passport_art.h"
 #include "passport_motion_art.h"
 #include "passport_theme_art.h"
@@ -283,6 +284,18 @@ static void home(const p_model_t *m,int battery,uint64_t now) {
     }else footer(hint);
 }
 
+static void welcome(const p_model_t *m,int battery) {
+    (void)m;
+    header("欢迎体验",battery);
+    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,40,44,PINK);theme_icon(P_ICON_STAR,188,44,PINK);}
+    controller_mark(99,76,CYAN,PINK);
+    center(124,"Motion 版",&p_font_20,CYAN);
+    center(150,"支持体感互动",&p_font_24,INK);
+    text(18,188,204,"想一个问题，\n摇一摇开始抽签吧",&p_font_20,MUTED,LV_TEXT_ALIGN_CENTER);
+    button_at(17,244,206,40,true,"按下键开始",true);
+    footer("点击右侧最下方按钮");
+}
+
 /* Shown when the shake or controller page has no sensor. A standard board is
  * told plainly it needs the Motion edition; a Motion board whose sensor stopped
  * answering is told to wait or restart, since the worker keeps retrying. */
@@ -424,7 +437,7 @@ static bool describe_image(const p_card_image_t *im,lv_image_dsc_t *d) {
     d->data_size=(uint32_t)im->bytes;d->data=im->pixels;return true;
 }
 static const char *sync_state(void){
-    return card_info.decoding?"正在处理照片":card_info.receiving?"正在接收":card_info.error?"同步未成功":card_info.connected?"手机已连接":card_info.ble_ready?"小程序可连接":"蓝牙未就绪";
+    return card_info.decoding?"正在处理照片":card_info.receiving?"正在接收":card_info.error?"同步未成功":card_info.connected?"手机已连接":card_info.ble_ready?"蓝牙可连接":"蓝牙未就绪";
 }
 /* The original card's status, portrait, copy and dock are independent of the
  * surrounding game's branded header. The return control is always top left. */
@@ -472,7 +485,11 @@ static void card_code(int y){
     box(22,y,196,192,0xffffff,0);
     char link[P_CARD_LINK_CAP];
     bool encoded=false;
-    if(p_card_binding_url(link,sizeof link)){
+    if(!p_card_binding_url(link,sizeof link)){
+        if(card_info.sn[0])snprintf(link,sizeof link,"https://ai-passport.folotoy.cn/ai-passport/?s=%.24s",card_info.sn);
+        else snprintf(link,sizeof link,"https://ai-passport.folotoy.cn/ai-passport/");
+    }
+    if(link[0]){
         lv_obj_t *qr=lv_qrcode_create(root);
         lv_qrcode_set_size(qr,188);
         lv_qrcode_set_quiet_zone(qr,true);
@@ -481,20 +498,20 @@ static void card_code(int y){
         encoded=lv_qrcode_update(qr,link,(uint32_t)strlen(link))==LV_RESULT_OK;
         if(encoded)lv_obj_set_pos(qr,26,y+2);else lv_obj_delete(qr);
     }
-    /* Devices without valid factory binding data open the actual official mini program. */
+    /* Last-resort fallback only if QR allocation fails. */
     if(!encoded)art(24,y,&p_art_minicode);
 }
 static void card_connect(const p_model_t *m){
     card_heading("修改名片",!m->card_connection_dialog);
     if(!m->card_connection_dialog){
         card_code(50);
-        center(249,"扫描二维码，\n连接小程序，\n修改名片信息。",&p_font_20,INK);
+        center(249,"扫描二维码，\n用 APP/小程序\n修改名片信息。",&p_font_20,INK);
     }
     if(m->card_connection_dialog){
         /* Opaque dialog avoids translucent full-screen layers on the C3. */
         box(12,88,216,174,BG,simple_theme()?corner_radius():0);
         cut_frame(12,88,216,174,CYAN,2);
-        text(20,106,200,"小程序已连接",&p_font_24,INK,LV_TEXT_ALIGN_CENTER);
+        text(20,106,200,"已连接",&p_font_24,INK,LV_TEXT_ALIGN_CENTER);
         button_at(28,151,184,39,m->focus==0,"返回名片",true);
         button_at(28,205,184,39,m->focus==1,"取消",true);
     }
@@ -512,7 +529,7 @@ static void album(const p_model_t *m){
     card_heading("电子相册",true);
     card_code(50);
     center(249,"目前没有照片",&p_font_20,INK);
-    text(4,274,232,"扫描二维码，连接小程序\n传输照片。",&p_font_20,CYAN,LV_TEXT_ALIGN_CENTER);
+    text(4,274,232,"扫码连接 APP/小程序\n传输照片",&p_font_20,CYAN,LV_TEXT_ALIGN_CENTER);
 }
 static void timer(const p_model_t *m,uint64_t now) {
     compact_title(m->timer_state==P_TIMER_RUNNING?(m->phase==P_FOCUS?"正在专注":"正在休息"):m->timer_state==P_TIMER_PAUSED?"计时暂停":"番茄钟",m->focus==3);
@@ -701,13 +718,15 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
     /* Keys lie on the right edge when upright: rotation 1 puts them at the bottom. */
     int strip=keys<0?0:r&1?44:72;
     int x0=14+(r==2?strip:0),x1=w-14-(r==0?strip:0),y0=8+(r==3?strip:0),y1=h-8-(r==1?strip:0);
-    char title[24];snprintf(title,sizeof title,"P%u · 体感手柄",v->slot);
-    clip_line(x0,y0,x1-x0,v->has_screen?v->screen.line[0]:title,&p_font_20,CYAN);
+    char title[24],line0[48],line1[48],line2[48];
+    snprintf(title,sizeof title,"P%u · 体感手柄",v->slot);
+    clip_line(x0,y0,x1-x0,v->has_screen?p_pad_zh_text(v->screen.line[0],line0,sizeof line0):title,&p_font_20,CYAN);
     int top=y0+28;
     if(v->has_screen){
-        const char *value=v->screen.line[1];bool digits=value[0]&&strspn(value,"0123456789 :.-/")==strlen(value);
+        const char *value=p_pad_zh_text(v->screen.line[1],line1,sizeof line1);
+        bool digits=value[0]&&strspn(value,"0123456789 :.-/")==strlen(value);
         clip_line(x0,top,x1-x0,value,digits?&p_font_24:&p_font_20,INK);
-        clip_line(x0,top+30,x1-x0,v->screen.line[2],&p_font_20,MUTED);top+=60;
+        clip_line(x0,top+30,x1-x0,p_pad_zh_text(v->screen.line[2],line2,sizeof line2),&p_font_20,MUTED);top+=60;
     }
     int row_h=rows?(y1-top)/rows:0;if(row_h>40)row_h=40;
     int caption=76,content=x0+caption+8,content_w=x1-content;
@@ -716,8 +735,9 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
         widget_fill[i]=widget_number[i]=NULL;
         if(wd->type==PAD_W_KEYS||wd->type==PAD_W_GUARD)continue;
         int y=top+(int)row_i++*row_h;
-        if(wd->type==PAD_W_TEXT){clip_line(x0,y+(row_h-24)/2,x1-x0,wd->label,&p_font_20,wd->range?INK:MUTED);continue;}
-        clip_line(x0,y+(row_h-24)/2,caption,wd->label,&p_font_20,MUTED);
+        char wlabel[48];p_pad_zh_text(wd->label,wlabel,sizeof wlabel);
+        if(wd->type==PAD_W_TEXT){clip_line(x0,y+(row_h-24)/2,x1-x0,wlabel,&p_font_20,wd->range?INK:MUTED);continue;}
+        clip_line(x0,y+(row_h-24)/2,caption,wlabel,&p_font_20,MUTED);
         if(wd->type==PAD_W_NUMBER){widget_number[i]=clip_line(content,y+(row_h-28)/2,content_w,"--",&p_font_24,INK);continue;}
         lv_obj_t *track=box(content,y+(row_h-10)/2,content_w,10,LINE,5);widget_track[i]=content_w;
         if(wd->type==PAD_W_BAR)box_in(track,content_w/2-1,0,2,10,MUTED,0);
@@ -725,7 +745,7 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
     }
     widget_cell[0]=NULL;
     if(keys>=0){
-        char labels[PAD_LABEL_MAX+1];snprintf(labels,sizeof labels,"%s",l->widget[keys].label);
+        char labels[48];p_pad_zh_text(l->widget[keys].label,labels,sizeof labels);
         const char *part[3]={labels,"",""};char *rest=labels;
         for(unsigned k=1;k<3&&rest;k++){char *bar=strchr(rest,'|');if(bar){*bar='\0';part[k]=rest=bar+1;}else rest=NULL;}
         for(unsigned k=0;k<3;k++){
@@ -741,12 +761,13 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
     }
     widget_guard=NULL;widget_guard_shown=false;widget_guard_count=0;
     if(widget_guard_index>=0){
+        char guard_label[48];p_pad_zh_text(l->widget[widget_guard_index].label,guard_label,sizeof guard_label);
         widget_guard=box(x0,h/2-34,x1-x0,68,PINK,10);
         lv_obj_t *t=lv_label_create(widget_guard);lv_obj_remove_style_all(t);
         lv_obj_set_style_text_font(t,&p_font_20,0);lv_obj_set_style_text_color(t,lv_color_hex(BG),0);
         lv_obj_set_style_text_align(t,LV_TEXT_ALIGN_CENTER,0);lv_label_set_long_mode(t,LV_LABEL_LONG_MODE_CLIP);
         lv_obj_set_pos(t,0,22);lv_obj_set_size(t,x1-x0,p_font_20.line_height);
-        lv_label_set_text(t,l->widget[widget_guard_index].label);
+        lv_label_set_text(t,guard_label);
         lv_obj_add_flag(widget_guard,LV_OBJ_FLAG_HIDDEN);
     }
     widget_tick(m);
@@ -782,22 +803,22 @@ static void controller_play(const p_model_t *m,uint64_t now) {
         }
         if(m->sensor==P_SENSOR_STARTING){center(142,"正在检测体感",&p_font_24,INK);footer("下键返回");return;}
         if(v->failed){center(134,"正在重试蓝牙",&p_font_24,PINK);footer("下键返回");return;}
-        text(8,84,224,"进入 AI PASSPORT 官网",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
-        text(8,112,224,"体感游戏专区",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
-        text(8,140,224,"点击「连接手柄」并选择",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        lv_obj_t *guide=text(6,80,228,"进入 AI PASSPORT 官网\n或 APP 体感游戏专区\n点击「连接手柄」并选择",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        lv_obj_set_style_text_line_space(guide,7,0);
         cut_frame(16,176,208,52,CYAN,2);
         center(186,v->advertising?v->name:"正在开启蓝牙",&p_font_24,CYAN);
-        center(242,"需电脑 Chrome / Edge",&p_font_16,MUTED);
+        center(242,"支持电脑网页 / 安卓 APP",&p_font_16,MUTED);
         footer("下键返回");return;
     }
     static const char *const modes[]={"挥拍模式","驾驶模式","驾驶模式","体感模式"};
-    char player[16];snprintf(player,sizeof player,"P%u 已连接",v->slot);
-    center(89,v->has_screen?v->screen.line[0]:player,&p_font_20,INK);
-    const char *value=v->has_screen?v->screen.line[1]:modes[v->mode<4?v->mode:3];
+    char player[16],line0[48],line1[48],line2[48];
+    snprintf(player,sizeof player,"P%u 已连接",v->slot);
+    center(89,v->has_screen?p_pad_zh_text(v->screen.line[0],line0,sizeof line0):player,&p_font_20,INK);
+    const char *value=v->has_screen?p_pad_zh_text(v->screen.line[1],line1,sizeof line1):modes[v->mode<4?v->mode:3];
     cut_frame(14,126,212,83,CYAN,2);
     bool score=score_value(value);
     center(score?141:153,value,score?&p_font_64:&p_font_20,CYAN);
-    const char *hint=v->mode==PAD_COURT && !m->pad_calibrated?"请平放手柄":v->has_screen?v->screen.line[2]:
+    const char *hint=v->mode==PAD_COURT && !m->pad_calibrated?"请平放手柄":v->has_screen?p_pad_zh_text(v->screen.line[2],line2,sizeof line2):
         v->mode==PAD_COURT?"挥动手柄击球":v->mode==PAD_MOTION?"动作由网页识别":"横握，左右倾斜转向";
     center(224,hint,&p_font_20,INK);
     footer("长按下键 3 秒退出");
@@ -805,12 +826,28 @@ static void controller_play(const p_model_t *m,uint64_t now) {
 }
 
 static void more(const p_model_t *m) {
-    compact_title("更多玩法",m->focus==4);
-    row(0,m->focus,84,38,"声音与屏幕");
-    row(1,m->focus,128,38,"主题");
-    row(2,m->focus,172,56,"通过 APP/小程序\n换一个玩法");
-    row(3,m->focus,234,38,"固件更新");
+    compact_title("更多玩法",m->focus==5);
+    row(0,m->focus,78,34,"声音与屏幕");
+    row(1,m->focus,117,34,"主题");
+    row(2,m->focus,156,50,"通过 APP/小程序\n换一个玩法");
+    row(3,m->focus,211,34,"固件更新");
+    row(4,m->focus,250,34,"下载 APP");
     nav_hint();
+}
+static void download_app(const p_model_t *m) {
+    (void)m;
+    static const char url[]="https://ai-passport.folotoy.cn/tools/web-flasher/";
+    compact_title("下载 APP",true);
+    cut_frame(24,78,192,190,CYAN,2);slashes(15,109,PINK);slashes(211,209,PINK);
+    box(28,82,184,182,0xffffff,0);
+    lv_obj_t *qr=lv_qrcode_create(root);
+    lv_qrcode_set_size(qr,176);
+    lv_qrcode_set_quiet_zone(qr,true);
+    lv_qrcode_set_dark_color(qr,lv_color_black());
+    lv_qrcode_set_light_color(qr,lv_color_white());
+    if(lv_qrcode_update(qr,url,(uint32_t)(sizeof url-1))==LV_RESULT_OK)lv_obj_set_pos(qr,32,85);
+    else lv_obj_delete(qr);
+    center(276,"扫码前往官网下载",&p_font_20,INK);
 }
 /* Another firmware replaces this one completely, so the phone installer is
  * only opened after one explicit confirmation that says how to come back. */
@@ -909,6 +946,7 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     if(card_page){last_card_revision=card_info.revision;last_card_ble=card_info.ble_ready;}
     switch(m->page){
     case P_HOME:home(m,battery,now);break;
+    case P_WELCOME:welcome(m,battery);break;
     case P_FORTUNE:fortune(m,now);break;
     case P_CARD:card(m);break;
     case P_CARD_CONNECT:card_connect(m);break;
@@ -921,6 +959,7 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     case P_CONTROLLER:case P_PAD_PLAY:controller_play(m,now);break;
     case P_BOOT:boot(m,now);break;
     case P_MORE:more(m);break;
+    case P_DOWNLOAD_APP:download_app(m);break;
     case P_UPDATE:case P_INSTALLER:installer(m);break;
     case P_TUTORIAL:tutorial(m);break;
     case P_SETTINGS:settings(m);break;

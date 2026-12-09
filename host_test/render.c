@@ -103,10 +103,15 @@ int main(int argc,char **argv){
  if(argc==3&&!strcmp(argv[2],"--first-run")){
   const char *notice="体感传感器未响应";
   for(unsigned theme=0;theme<P_THEME_COUNT;theme++){
-   char name[80];m.theme=(p_theme_t)theme;m.page=P_FORTUNE;m.focus=0;
+   char name[80];m.theme=(p_theme_t)theme;m.page=P_WELCOME;m.focus=0;
+   snprintf(name,sizeof name,"theme-%u-first-welcome",theme);CAP(name,0);
+   lv_obj_t *scene=lv_obj_get_child(lv_screen_active(),0);
+   assert(has_text(scene,"欢迎体验")&&has_text(scene,"Motion 版")&&has_text(scene,"支持体感互动")&&
+          has_text(scene,"想一个问题，\n摇一摇开始抽签吧")&&has_text(scene,"按下键开始")&&has_text(scene,"点击右侧最下方按钮"));
+   m.page=P_FORTUNE;m.focus=0;
    m.fortune.tutorial=true;m.fortune.revealed=false;m.fortune.progress_ms=0;m.sensor=P_SENSOR_READY;
    snprintf(name,sizeof name,"theme-%u-first-fortune",theme);CAP(name,0);
-   lv_obj_t *scene=lv_obj_get_child(lv_screen_active(),0);
+   scene=lv_obj_get_child(lv_screen_active(),0);
    assert(!has_text(scene,"返回")&&!has_text(scene,"进入首页")&&!has_text(scene,"0.0 / 2.0")&&has_text(scene,"摇一摇抽签"));
    p_model_shake(&m,950,0,1000);
    snprintf(name,sizeof name,"theme-%u-first-shaking",theme);CAP(name,1000);
@@ -167,8 +172,8 @@ int main(int argc,char **argv){
  CAP("00-boot",2700);if(boot_only){lv_mem_monitor_t boot_mem;lv_mem_monitor(&boot_mem);printf("Boot100stableframes+6positions;LVGL max_used=%lu free=%lu\n",(unsigned long)boot_mem.max_used,(unsigned long)boot_mem.free_size);
  fresh(&m);m.page=P_SETTINGS;CAP("17-settings-95",0);assert(has_text(scene,"音量  95%"));
  lv_deinit();return 0;}fresh(&m);
- const p_page_t pages[]={P_HOME,P_FORTUNE,P_CARD,P_ALBUM,P_TIMER,P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_TIMER_RESET,P_ALARM,P_CONTROLLER,P_MORE,P_TUTORIAL,P_SETTINGS,P_THEMES,P_INSTALLER};
- const char *names[]={"01-home","02-fortune","04-card","05-album-empty","09-timer","10a-timer-settings","10b-focus","10c-break","11-reset","12-alarm","13-controller","14-more","15-tutorial","17-settings","18-themes","40-install-confirm"};
+ const p_page_t pages[]={P_HOME,P_FORTUNE,P_CARD,P_ALBUM,P_TIMER,P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_TIMER_RESET,P_ALARM,P_CONTROLLER,P_MORE,P_DOWNLOAD_APP,P_TUTORIAL,P_SETTINGS,P_THEMES,P_INSTALLER};
+ const char *names[]={"01-home","02-fortune","04-card","05-album-empty","09-timer","10a-timer-settings","10b-focus","10c-break","11-reset","12-alarm","13-controller","14-more","14b-download-app","15-tutorial","17-settings","18-themes","40-install-confirm"};
  p_card_info_t card={.ready=true,.ble_ready=true};fixture_card(card);
  for(unsigned i=0;i<sizeof pages/sizeof *pages;i++){
   m.page=pages[i];m.focus=0;m.sensor=P_SENSOR_READY;m.timer_draft_focus_minutes=25;m.timer_draft_break_minutes=5;
@@ -179,7 +184,7 @@ int main(int argc,char **argv){
  snprintf(card.title,sizeof card.title,"像素画师");snprintf(card.intro,sizeof card.intro,"收集沿途的星光");card.connected=true;fixture_card(card);CAP("06-card-synced",0);
  assert(has_text(scene,card.name)&&has_text(scene,card.title)&&has_text(scene,card.intro)&&has_text(scene,"电子相册")&&has_text(scene,"修改名片")&&!has_text(scene,"PASSPORT")&&!has_text(scene,"AI PASSPORT"));
  m.page=P_CARD_CONNECT;fixture_has_binding(false);CAP("06a-card-connect",0);
- assert(has_corner_return(scene)&&has_text(scene,"扫描二维码，\n连接小程序，\n修改名片信息。"));
+ assert(has_corner_return(scene)&&has_text(scene,"扫描二维码，\n用 APP/小程序\n修改名片信息。"));
  fixture_has_binding(true);CAP("qa-demo-binding",0);
  m.page=P_ALBUM;CAP("qa-demo-binding-album",0);assert(has_text(scene,"目前没有照片")&&!p_ui_photo_generation());
  fixture_has_binding(false);
@@ -262,23 +267,24 @@ int main(int argc,char **argv){
   m.page=P_ALBUM;snprintf(name,sizeof name,"qa-theme-%u-album",theme);CAP(name,0);fixture_has_binding(false);
   m.page=P_CARD_CONNECT;m.card_connection_dialog=true;m.focus=0;
   snprintf(name,sizeof name,"theme-%u-connected",theme);CAP(name,0);
-  assert(has_text(scene,"小程序已连接")&&has_text(scene,"返回名片")&&has_text(scene,"取消"));
+  assert(has_text(scene,"已连接")&&!has_text(scene,"小程序已连接")&&has_text(scene,"返回名片")&&has_text(scene,"取消"));
   m.focus=1;draw(d,&m,0,true);m.card_connection_dialog=false;
   m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;m.pad=(p_pad_view_t){.advertising=true,.name="Passport-A7B2"};
   snprintf(name,sizeof name,"theme-%u-race-pair",theme);CAP(name,0);
-  assert(has_text(scene,"体感游戏专区")&&has_text(scene,"点击「连接手柄」并选择")&&has_text(scene,"Passport-A7B2"));
+  assert(has_text(scene,"进入 AI PASSPORT 官网\n或 APP 体感游戏专区\n点击「连接手柄」并选择")&&has_text(scene,"Passport-A7B2"));
   m.pad.linked=true;snprintf(name,sizeof name,"theme-%u-pad-linked",theme);CAP(name,0);
   assert(has_text(scene,"在网页上选择游戏")&&has_text(scene,"长按下键 3 秒退出")&&!has_text(scene,"Passport-A7B2"));
-  m.pad.slot=1;m.pad.mode=PAD_RACE_AXES;m.pad.has_screen=true;m.pad.screen=(pad_screen_t){.line={"BAY RUN / GARAGE","CAR","MID: ENTER"}};
+  m.pad.slot=1;m.pad.mode=PAD_RACE_AXES;m.pad.has_screen=true;m.pad.screen=(pad_screen_t){.line={"P1 / GARAGE","CAR","MID: ENTER"}};
   snprintf(name,sizeof name,"theme-%u-race-live",theme);CAP(name,0);
-  /* The racing page's own widget scene, landscape with the keys along the bottom. */
+  assert(has_text(scene,"P1 海湾车库")&&has_text(scene,"车型")&&has_text(scene,"中键进入"));
+  /* Legacy English widget payloads are translated to Chinese on-device too. */
   m.pad.screen=(pad_screen_t){.line={"P1 LAP 2/3 POS 2/6","88 KM/H","ITEM: BOOST"}};
   m.pad.layout=(pad_layout_t){.count=5,.rotation=1,.revision=1,.widget={
    {PAD_W_BAR,0,100,"STEER"},{PAD_W_BAR,1,100,"GAS"},{PAD_W_NUMBER,2,0,"KM/H"},
    {PAD_W_KEYS,0,0,"ITEM|R >|< L"},{PAD_W_GUARD,PAD_SRC_ROLL,70,"KEYS DOWN!"}}};
   m.pad.values[0]=-40;m.pad.values[1]=75;m.pad.values[2]=88;m.pad_axes_valid=true;m.pad_roll=5;
   snprintf(name,sizeof name,"theme-%u-race-widgets",theme);CAP(name,0);
-  assert(lv_display_get_horizontal_resolution(d)==320&&has_text(scene,"ITEM")&&has_text(scene,"88")&&has_text(scene,"STEER"));
+  assert(lv_display_get_horizontal_resolution(d)==320&&has_text(scene,"道具")&&has_text(scene,"88")&&has_text(scene,"转向")&&has_text(scene,"油门")&&has_text(scene,"时速"));
   m.pad.values[2]=123;m.pressed[P_BOTTOM]=true;draw(d,&m,20,false);no_trail(d,scene);assert(has_text(scene,"123"));
   m.pressed[P_BOTTOM]=false;
   if(!theme){
@@ -287,7 +293,7 @@ int main(int argc,char **argv){
    m.pad_roll=5;for(unsigned f=0;f<11;f++){draw(d,&m,400+f*20,false);}no_trail(d,scene);
    m.pad.layout.rotation=3;m.revision++;CAP("pad-widget-rot3",0);assert(lv_display_get_horizontal_resolution(d)==320);
    m.pad.layout.rotation=0;m.pad.layout.revision=2;m.revision++;CAP("pad-widget-rot0",0);
-   assert(lv_display_get_horizontal_resolution(d)==240&&has_text(scene,"< L"));
+   assert(lv_display_get_horizontal_resolution(d)==240&&has_text(scene,"左"));
    m.pad.layout.rotation=1;m.pad_hold_since=1000;m.pressed[P_BOTTOM]=true;m.pad_exit_hint=true;m.revision++;
    for(unsigned f=0;f<4;f++){draw(d,&m,1600+f*700,false);no_trail(d,scene);}
    assert(has_text(scene,"继续按住退出…"));save_pixels(argv[1],"pad-widget-exit");
@@ -297,7 +303,9 @@ int main(int argc,char **argv){
   assert(lv_display_get_horizontal_resolution(d)==240&&lv_display_get_vertical_resolution(d)==320);
   m.pad=(p_pad_view_t){0};m.pad_axes_valid=false;m.pad_roll=0;
   m.page=P_MORE;m.focus=2;snprintf(name,sizeof name,"theme-%u-install-menu",theme);CAP(name,0);
-  assert(has_text(scene,"通过 APP/小程序\n换一个玩法")&&!has_text(scene,"玩法教程")&&!has_text(scene,"按键指南"));
+  assert(has_text(scene,"通过 APP/小程序\n换一个玩法")&&has_text(scene,"下载 APP")&&!has_text(scene,"玩法教程")&&!has_text(scene,"按键指南"));
+  m.page=P_DOWNLOAD_APP;m.focus=0;snprintf(name,sizeof name,"theme-%u-download-app",theme);CAP(name,0);
+  assert(has_corner_return(scene)&&has_text(scene,"下载 APP")&&has_text(scene,"扫码前往官网下载"));
   m.page=P_INSTALLER;m.installer_confirmed=false;m.focus=0;snprintf(name,sizeof name,"theme-%u-install-confirm",theme);CAP(name,0);
   m.installer_confirmed=true;snprintf(name,sizeof name,"theme-%u-install-opening",theme);CAP(name,0);m.installer_confirmed=false;
   m.page=P_INSTALLER;m.installer_failed=true;m.focus=0;snprintf(name,sizeof name,"theme-%u-install-error",theme);CAP(name,0);m.installer_failed=false;

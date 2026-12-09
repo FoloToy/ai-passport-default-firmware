@@ -27,7 +27,7 @@ static void page(p_model_t *m,p_page_t target) {
  }
  m->face_armed=false;
  if(target==P_FORTUNE) {
-  p_fortune_reset(&m->fortune,m->page==P_BOOT&&!m->tutorial_seen);
+  p_fortune_reset(&m->fortune,(m->page==P_BOOT||m->page==P_WELCOME)&&!m->tutorial_seen);
   m->sensor=sensor_on_entry(m);
  }
  if(m->page==P_FORTUNE && m->fortune.tutorial && target==P_HOME && !m->tutorial_seen) {
@@ -93,13 +93,15 @@ void p_boot_visible(p_model_t *m,uint64_t now) {
 static void boot_finish(p_model_t *m,uint64_t now) {
  m->boot_sound_pending=false;m->last_input_ms=now;
  for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
- page(m,onboarded(m)?P_HOME:P_FORTUNE);
+ /* A Motion board explains the shake first; the draw opens on the bottom key. */
+ page(m,onboarded(m)?P_HOME:P_WELCOME);
 }
 unsigned p_menu_count(const p_model_t *m) {
  switch(m->page) {
  case P_HOME:return 6;
  case P_CONTROLLER:case P_PAD_PLAY:return 1;
- case P_MORE:return 5;
+ case P_WELCOME:return 1;
+ case P_MORE:return 6;
  case P_UPDATE:return m->installer_failed?2:1;
  case P_INSTALLER:return m->installer_failed||!m->installer_confirmed?2:1;
  case P_CARD:return 3;
@@ -116,7 +118,7 @@ unsigned p_menu_count(const p_model_t *m) {
  default:return 1;
  }
 }
-static const p_page_t more_pages[]={P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_HOME};
+static const p_page_t more_pages[]={P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_DOWNLOAD_APP,P_HOME};
 /* Leaving a "More" child lands on the row that opened it. */
 static void back_to_more(p_model_t *m) {
  p_page_t from=m->page;unsigned row=0;
@@ -130,7 +132,7 @@ void p_back(p_model_t *m,uint64_t now) {
  case P_TUTORIAL:page(m,P_HOME);m->focus=3;break;
  case P_ALBUM:page(m,P_CARD);m->focus=1;break;
  case P_CARD_CONNECT:page(m,P_CARD);break;
- case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:back_to_more(m);break;
+ case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:case P_DOWNLOAD_APP:back_to_more(m);break;
  case P_CARD:case P_WORDS:case P_WORD_CARD:case P_WORD_STATS:page(m,P_HOME);break;
  case P_TIMER_FOCUS:m->timer_draft_focus_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);break;
  case P_TIMER_BREAK:m->timer_draft_break_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);m->focus=1;break;
@@ -172,6 +174,7 @@ static void select_item(p_model_t *m,uint64_t now) {
  }
  case P_CONTROLLER:p_back(m,now);break;
  case P_PAD_PLAY:p_back(m,now);break;
+ case P_WELCOME:page(m,P_FORTUNE);break;
  case P_FORTUNE:
   if(m->fortune.revealed && focus==0){p_fortune_reset(&m->fortune,m->fortune.tutorial);changed(m,false);}
   else p_back(m,now);

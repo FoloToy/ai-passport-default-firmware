@@ -21,6 +21,7 @@ add_executable(mini_program_receiver
   receiver_bridge.c host_jpeg_adapter.c
   "${COMPAT_PROJECT_ROOT}/main/passport_card_protocol.c"
   "${COMPAT_PROJECT_ROOT}/main/passport_card_receiver.c"
+  "${COMPAT_PROJECT_ROOT}/main/passport_rtttl.c"
   "${COMPAT_PROJECT_ROOT}/main/passport_card_store.c"
   "${COMPAT_PROJECT_ROOT}/main/passport_card_images.c"
   "${COMPAT_PROJECT_ROOT}/main/passport_card_avatars.c"
