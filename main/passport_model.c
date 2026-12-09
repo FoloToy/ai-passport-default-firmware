@@ -16,12 +16,8 @@ static void changed(p_model_t *m,bool persistent) {
  if(persistent) m->dirty=true;
 }
 static p_sensor_status_t sensor_on_entry(const p_model_t *m){return m->standard_hw?P_SENSOR_MISSING:P_SENSOR_STARTING;}
-/* A standard device never sees the shake onboarding, so its logo is skippable too. */
-#ifdef PASSPORT_INTL
-static bool onboarded(const p_model_t *m){return m->tutorial_seen;}
-#else
+/* A standard device never sees the Motion game onboarding, so its logo is skippable too. */
 static bool onboarded(const p_model_t *m){return m->tutorial_seen||m->standard_hw;}
-#endif
 static void game_reset(p_model_t *m) {
  uint16_t best=m->game.best;
  memset(&m->game,0,sizeof m->game);
@@ -52,16 +48,14 @@ static void page(p_model_t *m,p_page_t target) {
  }
  m->face_armed=false;
  if(target==P_FORTUNE) {
-  p_fortune_reset(&m->fortune,(m->page==P_BOOT||m->page==P_WELCOME)&&!m->tutorial_seen);
+  p_fortune_reset(&m->fortune,false);
   m->ab=(p_ab_t){0};
   m->sensor=sensor_on_entry(m);
  } else if(m->page==P_FORTUNE) {
   m->ab=(p_ab_t){0};
  }
- if(m->page==P_FORTUNE && m->fortune.tutorial && target==P_HOME && !m->tutorial_seen) {
-  m->tutorial_seen=true;changed(m,true);
- }
- if(target==P_CONTROLLER || target==P_PAD_PLAY)m->sensor=sensor_on_entry(m);
+ if(target==P_CONTROLLER || target==P_PAD_PLAY || target==P_MAZE)m->sensor=sensor_on_entry(m);
+ if(target==P_MAZE)p_maze_reset_all(&m->maze);
  if(target==P_PAD_PLAY || m->page==P_PAD_PLAY){
   m->pad=(p_pad_view_t){0};m->pad_calibrated=false;m->pad_exit_hint=false;m->pad_hold_since=0;m->pad_key_plus_one=0;m->pad_axes_valid=false;
   if(target==P_PAD_PLAY && m->standard_hw)game_reset(m);
@@ -138,7 +132,13 @@ unsigned p_menu_count(const p_model_t *m) {
  case P_HOME:return 6;
  case P_CONTROLLER:case P_PAD_PLAY:return 1;
  case P_WELCOME:return 1;
- case P_MORE:return 6;
+ case P_MORE:return 7;
+ case P_MAZE:
+  if(m->standard_hw || m->sensor==P_SENSOR_MISSING)return 1;
+  if(!m->maze.running)return 3;
+  if(m->maze.cleared)return 2;
+  if(m->maze.paused)return 4;
+  return 0;
  case P_UPDATE:return m->installer_failed?2:1;
  case P_INSTALLER:return m->installer_failed||!m->installer_confirmed?2:1;
  case P_CARD:return 3;
@@ -156,7 +156,7 @@ unsigned p_menu_count(const p_model_t *m) {
  default:return 1;
  }
 }
-static const p_page_t more_pages[]={P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_DOWNLOAD_APP,P_HOME};
+static const p_page_t more_pages[]={P_SETTINGS,P_THEMES,P_TUTORIAL,P_INSTALLER,P_UPDATE,P_DOWNLOAD_APP,P_HOME};
 /* Leaving a "More" child lands on the row that opened it. */
 static void back_to_more(p_model_t *m) {
  p_page_t from=m->page;unsigned row=0;
@@ -167,7 +167,8 @@ void p_back(p_model_t *m,uint64_t now) {
  m->last_input_ms=now;
  switch(m->page) {
  case P_PAD_PLAY:case P_CONTROLLER:page(m,P_HOME);m->focus=4;break;
- case P_TUTORIAL:page(m,P_HOME);m->focus=3;break;
+ case P_MAZE:page(m,P_HOME);m->focus=3;break;
+ case P_TUTORIAL:back_to_more(m);break;
  case P_ALBUM:page(m,P_CARD);m->focus=1;break;
  case P_CARD_CONNECT:page(m,P_CARD);break;
  case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:case P_DOWNLOAD_APP:back_to_more(m);break;
@@ -207,14 +208,38 @@ static void select_item(p_model_t *m,uint64_t now) {
  unsigned focus=m->focus;
  switch(m->page) {
  case P_HOME: {
-  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_TUTORIAL,P_PAD_PLAY,P_MORE};
+  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_MAZE,P_PAD_PLAY,P_MORE};
   page(m,destinations[focus]); break;
  }
  case P_CONTROLLER:p_back(m,now);break;
  case P_PAD_PLAY:p_back(m,now);break;
  case P_WELCOME:
-  if(m->standard_hw){m->tutorial_seen=true;changed(m,true);page(m,P_HOME);}
-  else page(m,P_FORTUNE);
+  m->tutorial_seen=true;changed(m,true);
+  if(m->standard_hw){page(m,P_HOME);}
+  else {
+   page(m,P_MAZE);
+   p_maze_start_level(&m->maze,0,now);
+   m->cue_pending=P_CUE_START;
+   changed(m,false);
+  }
+  break;
+ case P_MAZE:
+  if(m->standard_hw || m->sensor==P_SENSOR_MISSING){p_back(m,now);}
+  else if(!m->maze.running){
+   if(focus==0){p_maze_start_level(&m->maze,m->maze.level,now);m->cue_pending=P_CUE_START;changed(m,false);}
+   else if(focus==1){m->maze.level=(uint8_t)((m->maze.level+1u)%P_MAZE_LEVEL_COUNT);changed(m,false);}
+   else p_back(m,now);
+  }else if(m->maze.cleared){
+   if(focus==0){
+    uint8_t next=(uint8_t)((m->maze.level+1u)%P_MAZE_LEVEL_COUNT);
+    p_maze_start_level(&m->maze,next,now);m->cue_pending=P_CUE_START;changed(m,false);
+   }else p_back(m,now);
+  }else if(m->maze.paused){
+   if(focus==0){m->maze.paused=false;m->maze.last_tick_ms=now;changed(m,false);}
+   else if(focus==1){p_maze_start_level(&m->maze,m->maze.level,now);m->cue_pending=P_CUE_START;changed(m,false);}
+   else if(focus==2){p_maze_request_rezero(&m->maze,now);m->maze.paused=false;m->maze.last_tick_ms=now;m->cue_pending=P_CUE_START;changed(m,false);}
+   else p_back(m,now);
+  }
   break;
  case P_FORTUNE:
   if(m->fortune.revealed && focus==0){p_fortune_reset(&m->fortune,m->fortune.tutorial);changed(m,false);}
@@ -471,6 +496,15 @@ void p_input(p_model_t *m,p_key_t key,p_event_t event,uint64_t now,uint32_t rand
    if((!m->pad.slot || m->pad.mode==PAD_COURT) && !abandoned)m->pad_key_plus_one=(uint8_t)key+1;
    return;
   }
+  if(m->page==P_MAZE && !m->standard_hw && m->sensor!=P_SENSOR_MISSING &&
+     m->maze.running && !m->maze.paused && !m->maze.cleared){
+   if(key==P_TOP){
+    p_maze_request_rezero(&m->maze,now);m->cue_pending=P_CUE_START;changed(m,false);
+   }else{
+    m->maze.paused=true;m->focus=0;changed(m,false);
+   }
+   return;
+  }
   unsigned count=p_menu_count(m);
   if(!count)return;
   if(key==P_UP) { m->focus=(uint8_t)((m->focus+count-1)%count); changed(m,false); }
@@ -639,6 +673,22 @@ void p_game_tick(p_model_t *m,uint32_t random_value,uint64_t now) {
    m->game.obs_scored[i]=false;
   }
  }
+}
+void p_model_maze_pose(p_model_t *m,float roll,float pitch,bool valid,uint64_t now) {
+ if(m->page!=P_MAZE)return;
+ p_maze_set_pose(&m->maze,roll,pitch,valid,now);
+}
+void p_maze_tick(p_model_t *m,uint64_t now) {
+ if(m->page!=P_MAZE || m->standard_hw || m->sensor==P_SENSOR_MISSING)return;
+ p_maze_event_t ev=P_MAZE_EV_NONE;
+ bool was_trap=m->maze.trap_flash;
+ bool had_toast=m->maze.zero_toast_until_ms!=0 && now<m->maze.zero_toast_until_ms;
+ if(!p_maze_step(&m->maze,now,&ev))return;
+ if(ev==P_MAZE_EV_BUMP && !m->cue_pending)m->cue_pending=P_CUE_MAZE_BUMP;
+ else if(ev==P_MAZE_EV_TRAP){m->cue_pending=P_CUE_MAZE_TRAP;changed(m,false);}
+ else if(ev==P_MAZE_EV_CLEAR){m->cue_pending=P_CUE_MAZE_CLEAR;changed(m,false);}
+ else if(was_trap && !m->maze.trap_flash)changed(m,false);
+ else if(had_toast && now>=m->maze.zero_toast_until_ms){m->maze.zero_toast_until_ms=0;changed(m,false);}
 }
 bool p_key_from_bsp_index(unsigned index,p_key_t *out){if(index>2||!out)return false;*out=(p_key_t)index;return true;}
 bool p_key_from_adc_mv(int millivolts,p_key_t *out){if(millivolts<0||millivolts>=1900||!out)return false;*out=millivolts<150?P_TOP:millivolts<447?P_MIDDLE:P_BOTTOM;return true;}

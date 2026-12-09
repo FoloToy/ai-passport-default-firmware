@@ -15,7 +15,13 @@ static const note_t drawn[]={NOTE(0,420,1976,BELL),NOTE(150,520,1319,BELL)};
 static const note_t start[]={NOTE(0,160,784,TONE),NOTE(150,320,1047,BELL)};
 static const note_t whistle[]={NOTE(0,450,2800,WHISTLE)};
 static const note_t final[]={NOTE(0,220,2800,WHISTLE),NOTE(300,560,2800,WHISTLE)};
-static const cue_t cues[P_CUE_COUNT]={{0},{drawn,2,670},{start,2,470},{whistle,1,450},{final,2,860}};
+static const note_t maze_bump[]={NOTE(0,42,660,TONE)};
+static const note_t maze_trap[]={NOTE(0,95,440,TONE),NOTE(85,120,247,TONE)};
+static const note_t maze_clear[]={NOTE(0,140,784,BELL),NOTE(90,170,988,BELL),NOTE(180,320,1319,BELL)};
+static const cue_t cues[P_CUE_COUNT]={
+    {0},{drawn,2,670},{start,2,470},{whistle,1,450},{final,2,860},
+    {maze_bump,1,42},{maze_trap,2,205},{maze_clear,3,500}
+};
 #define MS(x) ((unsigned)(x)*(P_CUE_HZ/1000u))
 #define QUARTER 0x40000000u
 /* The pea rattles pitch (±140 Hz) and loudness 32 times a second. */

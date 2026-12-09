@@ -82,6 +82,12 @@ void app_main(void){
     uint64_t now=now_ms();p_init(&model,0,0,(uint16_t)p_answer_count,now);
     p_power_init(&power,now);p_runtime_init(&runtime,&model,now);
     model.storage_error=!p_storage_load(&model,now);
+    ESP_LOGI("maze","boot stats unlocked=%u clears=%lu traps=%lu best=[%lu,%lu,%lu,%lu,%lu,%lu]",
+             (unsigned)model.maze.unlocked_level,(unsigned long)model.maze.total_clears,
+             (unsigned long)model.maze.trap_falls,
+             (unsigned long)model.maze.best_ms[0],(unsigned long)model.maze.best_ms[1],
+             (unsigned long)model.maze.best_ms[2],(unsigned long)model.maze.best_ms[3],
+             (unsigned long)model.maze.best_ms[4],(unsigned long)model.maze.best_ms[5]);
     unsigned return_focus=p_installer_returned();
     if(return_focus){model.page=P_MORE;model.home_focus=5;model.focus=return_focus;}
     else if(esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_UNDEFINED)p_boot_begin(&model);
@@ -106,6 +112,10 @@ void app_main(void){
     uint32_t handoff_ticket=0;uint64_t handoff_at=0;
     p_page_t logged_page=model.page;
     bool ab_listening=false;
+    uint32_t logged_maze_clears=model.maze.total_clears;
+    uint32_t logged_maze_traps=model.maze.trap_falls;
+    uint8_t logged_maze_level=255;
+    uint64_t logged_maze_zero_toast=model.maze.zero_toast_until_ms;
     for(;;){
         now=now_ms();bool boot_was_active=model.page==P_BOOT,activity=false;const uint64_t loop_start=now;
         bool was_armed=power.armed,input_ready=p_power_input_ready(&power,bsp_button_read_mv(),now);
@@ -139,6 +149,7 @@ void app_main(void){
         bool shaking_page=model.page==P_FORTUNE&&!model.fortune.revealed&&!model.fortune.drawn;
         p_imu_mode_t motion_mode=model.standard_hw?IMU_OFF:shaking_page?IMU_FORTUNE:
             model.page==P_PAD_PLAY?IMU_PAD:
+            model.page==P_MAZE?IMU_MAZE:
             model.page==P_TIMER||model.page==P_ALARM?IMU_TIMER:IMU_OFF;
         p_imu_report_t motion=p_imu_poll(motion_mode);
         if(motion_mode!=IMU_OFF && model.sensor!=motion.status){
@@ -164,6 +175,39 @@ void app_main(void){
         }
         p_audio_shake(motion_mode==IMU_FORTUNE && shaking_page &&
                       motion.status==P_SENSOR_READY && motion.moving, p_volume_percent(&model));
+        if(motion_mode==IMU_MAZE && motion.status==P_SENSOR_READY){
+            p_model_maze_pose(&model,motion.drive.roll,motion.drive.pitch,motion.drive.axes_valid,now);
+            p_maze_tick(&model,now);
+            if(model.maze.running && !model.maze.paused && !model.maze.cleared &&
+               (model.maze.vx*model.maze.vx + model.maze.vy*model.maze.vy > 36.0f))activity=true;
+        }
+        if(model.page==P_MAZE && model.maze.running && logged_maze_level!=model.maze.level){
+            logged_maze_level=model.maze.level;
+            ESP_LOGI("maze","start level=%u unlocked=%u best_ms=%lu",(unsigned)model.maze.level+1u,
+                     (unsigned)model.maze.unlocked_level+1u,(unsigned long)model.maze.best_ms[model.maze.level]);
+        }else if(model.page!=P_MAZE || !model.maze.running){
+            logged_maze_level=255;
+        }
+        if(model.maze.zero_toast_until_ms!=logged_maze_zero_toast){
+            logged_maze_zero_toast=model.maze.zero_toast_until_ms;
+            if(logged_maze_zero_toast && model.maze.zero_valid){
+                ESP_LOGI("maze","rezero roll=%.1f pitch=%.1f",(double)model.maze.zero_roll,(double)model.maze.zero_pitch);
+            }
+        }
+        if(model.maze.trap_falls!=logged_maze_traps){
+            logged_maze_traps=model.maze.trap_falls;
+            ESP_LOGI("maze","trap level=%u attempts=%u trap_falls=%lu t_ms=%lu respawn=(%.0f,%.0f)",
+                     (unsigned)model.maze.level+1u,(unsigned)model.maze.attempts,
+                     (unsigned long)model.maze.trap_falls,(unsigned long)model.maze.level_ms,
+                     (double)model.maze.respawn_x,(double)model.maze.respawn_y);
+        }
+        if(model.maze.total_clears!=logged_maze_clears){
+            logged_maze_clears=model.maze.total_clears;
+            ESP_LOGI("maze","clear level=%u time_ms=%lu best_ms=%lu new_best=%u clears=%lu unlocked=%u",
+                     (unsigned)model.maze.level+1u,(unsigned long)model.maze.level_ms,
+                     (unsigned long)model.maze.best_ms[model.maze.level],model.maze.new_best?1u:0u,
+                     (unsigned long)model.maze.total_clears,(unsigned)model.maze.unlocked_level+1u);
+        }
         if(model.standard_hw && model.page==P_PAD_PLAY){
             p_game_tick(&model,esp_random(),now);
             if(model.game.running && !model.game.paused && !model.game.over)activity=true;
@@ -224,13 +268,15 @@ void app_main(void){
         if(opening && handoff_ticket && (bsp_lvgl_presented(handoff_ticket) || now-handoff_at>=1000) &&
            bsp_lvgl_suspend(200)){
             if(model.dirty || model.timer_state==P_TIMER_RUNNING)(void)p_storage_save(&model,now);
+            if(model.maze.save_dirty)(void)p_storage_save_maze(&model);
             bool entered=model.page==P_UPDATE?p_update_enter(model.theme,P_FIRMWARE_VERSION):p_installer_enter(model.theme);
             bsp_lvgl_resume();
             if(!entered){model.installer_failed=true;model.revision++;}
             handoff_ticket=0;
         }
-        if(model.dirty&&now>=next_save){
-            bool ok=p_storage_save(&model,now);
+        if((model.dirty || model.maze.save_dirty)&&now>=next_save){
+            bool ok=!model.dirty||p_storage_save(&model,now);
+            if(model.maze.save_dirty && !p_storage_save_maze(&model))ok=false;
             if(model.storage_error==ok){model.storage_error=!ok;model.revision++;}
             next_save=now+(ok?1000:5000);
         }
@@ -238,7 +284,7 @@ void app_main(void){
         bool busy=held||model.timer_state==P_TIMER_RUNNING||model.alarm_active||p_audio_busy()||
                   model.page==P_BOOT||p_runtime_busy(&runtime);
         if(p_power_update(&power,now,activity,busy)){
-            bool saved=!model.dirty||p_storage_save(&model,now);
+            bool saved=(!model.dirty||p_storage_save(&model,now))&&(!model.maze.save_dirty||p_storage_save_maze(&model));
             if(saved&&p_imu_stop())p_power_sleep(p_runtime_stop,p_runtime_resume,still_idle,&runtime);
             else {model.storage_error=true;model.revision++;}
             now=now_ms();p_power_defer(&power,now);power.armed=power.neutral=false;previous_brightness=255;
@@ -253,6 +299,6 @@ void app_main(void){
             logged_page=model.page;
         }
         if(spent>=120)ESP_LOGW("passport","slow loop %ums page=%u",(unsigned)spent,(unsigned)model.page);
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(pdMS_TO_TICKS(!model.standard_hw && model.page==P_PAD_PLAY ? 5 : 20));
     }
 }

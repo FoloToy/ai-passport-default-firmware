@@ -54,6 +54,10 @@ static void worker(void *unused) {
             if(mode==IMU_PAD){
                 drive=p_pad_motion_sample(&detector,now,sample.accel_g,sample.gyro_dps,&stroke);
             }
+            else if(mode==IMU_MAZE){
+                bool av=drive_pose_sample(&detector.pose,now,sample.accel_g,sample.gyro_dps);
+                drive.sampled_at=now;drive.axes_valid=av;drive.roll=detector.pose.roll;drive.pitch=detector.pose.pitch;
+            }
             else if(mode==IMU_TIMER)face=p_face_from_accel(sample.accel_g);
             else if(mode!=IMU_PROBE){
                 e=p_motion_sample(&filter,now,sample.accel_g,sample.gyro_dps);
@@ -66,7 +70,7 @@ static void worker(void *unused) {
         portENTER_CRITICAL(&lock);
         if(seen==request_id) {
             report.status=!opened?P_SENSOR_MISSING:
-                mode==IMU_PAD && now-last_good>230?P_SENSOR_STARTING:P_SENSOR_READY;
+                (mode==IMU_PAD || mode==IMU_MAZE) && now-last_good>230?P_SENSOR_STARTING:P_SENSOR_READY;
             report.calibrated=opened && mode==IMU_PAD && detector.badminton.calibrated;
             report.drive=drive;
             if(stroke.length){report.stroke=stroke;report.stroke_ms=now;}
@@ -77,10 +81,11 @@ static void worker(void *unused) {
             report.face=(uint8_t)face;
         }
         portEXIT_CRITICAL(&lock);
-        if(opened && mode==IMU_PAD){
+        if(opened && (mode==IMU_PAD || mode==IMU_MAZE)){
             TickType_t tick=xTaskGetTickCount();
-            if(tick-sample_tick>pdMS_TO_TICKS(40))sample_tick=tick;
-            vTaskDelayUntil(&sample_tick,pdMS_TO_TICKS(20));
+            TickType_t period=pdMS_TO_TICKS(mode==IMU_PAD?10:20);
+            if(tick-sample_tick>period*2)sample_tick=tick;
+            vTaskDelayUntil(&sample_tick,period);
         }else ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(!opened?150:mode==IMU_TIMER?100:15));
     }
 }

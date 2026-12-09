@@ -17,12 +17,20 @@ static void navigation_and_long_release(void) {
  assert(m.volume_index==5 && m.brightness_index==1 && p_menu_count(&m)==6);
  tap(&m,P_UP); assert(m.focus==5); tap(&m,P_DOWN); assert(m.focus==0);
  p_input(&m,P_OK,P_RELEASE,now,0); assert(m.page==P_HOME);
- /* The home tutorial is one QR page; a long press there is not a hidden exit. */
- choose(&m,3); assert(m.page==P_TUTORIAL && p_menu_count(&m)==1);
+ /* Tile 3 is now Tilt Maze (P_MAZE); Quickstart moved under More (row 2). */
+ choose(&m,3); assert(m.page==P_MAZE && !m.maze.running && p_menu_count(&m)==3);
+ choose(&m,1); assert(m.page==P_MAZE && m.maze.level==1);
+ choose(&m,0); assert(m.page==P_MAZE && m.maze.running && m.cue_pending==P_CUE_START);
+ m.cue_pending=P_CUE_NONE;
+ tap(&m,P_TOP); assert(m.maze.rezero_pending && m.cue_pending==P_CUE_START);
+ m.cue_pending=P_CUE_NONE;
+ tap(&m,P_BOTTOM); assert(m.maze.paused && p_menu_count(&m)==4);
+ choose(&m,3); assert(m.page==P_HOME && m.focus==3);
+ choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==7);
+ choose(&m,2); assert(m.page==P_TUTORIAL && p_menu_count(&m)==1);
  p_input(&m,P_OK,P_PRESS,now,0); p_input(&m,P_OK,P_LONG,now+900,0);
  assert(m.page==P_TUTORIAL); p_input(&m,P_OK,P_RELEASE,now+950,0);
- assert(m.page==P_TUTORIAL); now+=1000;choose(&m,0);assert(m.page==P_HOME&&m.focus==3);
- choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==6);
+ assert(m.page==P_TUTORIAL); now+=1000; choose(&m,0); assert(m.page==P_MORE && m.focus==2);
  choose(&m,0); assert(m.page==P_SETTINGS && p_menu_count(&m)==5);
  choose(&m,0); assert(m.volume_index==4 && m.dirty);
  choose(&m,0); assert(m.volume_index==0);
@@ -37,15 +45,15 @@ static void navigation_and_long_release(void) {
  choose(&m,2); assert(m.page==P_THEMES && m.theme==P_THEME_PINK);
  choose(&m,3); assert(m.page==P_MORE&&m.focus==1);
  /* Changing firmware asks once: confirm or go back, then only the way back. */
- choose(&m,2); assert(m.page==P_INSTALLER && !m.installer_confirmed && m.focus==0 && p_menu_count(&m)==2);
- choose(&m,1); assert(m.page==P_MORE && m.focus==2 && !m.installer_confirmed);
- choose(&m,2); choose(&m,0); assert(m.page==P_INSTALLER && m.installer_confirmed && p_menu_count(&m)==1);
+ choose(&m,3); assert(m.page==P_INSTALLER && !m.installer_confirmed && m.focus==0 && p_menu_count(&m)==2);
+ choose(&m,1); assert(m.page==P_MORE && m.focus==3 && !m.installer_confirmed);
+ choose(&m,3); choose(&m,0); assert(m.page==P_INSTALLER && m.installer_confirmed && p_menu_count(&m)==1);
  m.installer_failed=true;assert(p_menu_count(&m)==2);choose(&m,0);assert(!m.installer_failed && m.installer_confirmed);
- p_back(&m,now);assert(m.page==P_MORE&&m.focus==2);
- choose(&m,2);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
- choose(&m,3);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==3);
- choose(&m,4);assert(m.page==P_DOWNLOAD_APP && p_menu_count(&m)==1);choose(&m,0);assert(m.page==P_MORE&&m.focus==4);
- choose(&m,5); assert(m.page==P_HOME && m.focus==5);
+ p_back(&m,now);assert(m.page==P_MORE&&m.focus==3);
+ choose(&m,3);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
+ choose(&m,4);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==4);
+ choose(&m,5);assert(m.page==P_DOWNLOAD_APP && p_menu_count(&m)==1);choose(&m,0);assert(m.page==P_MORE&&m.focus==5);
+ choose(&m,6); assert(m.page==P_HOME && m.focus==5);
  choose(&m,4); assert(m.page==P_PAD_PLAY && p_menu_count(&m)==1);
  choose(&m,0); assert(m.page==P_HOME && m.focus==4);
 }
@@ -61,47 +69,41 @@ static void draw_slip(p_model_t *m,unsigned active_ms,uint32_t random) {
  p_tick(m,at+P_FORTUNE_DRAW_MS-1);assert(!m->fortune.revealed);
  now=at+P_FORTUNE_DRAW_MS;p_tick(m,now);assert(m->fortune.revealed&&m->focus==0&&p_menu_count(m)>=1);
 }
-static void fortune_onboarding(void) {
+static void maze_onboarding_and_fortune(void) {
  p_model_t m;now=100;p_init(&m,0,0,384,now);p_boot_begin(&m);p_boot_visible(&m,now);now+=3300;p_tick(&m,now);
  assert(m.page==P_WELCOME&&p_menu_count(&m)==1&&!m.tutorial_seen);
  p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(m.page==P_WELCOME&&!m.fortune.drawn);
  tap(&m,P_TOP);tap(&m,P_MIDDLE);assert(m.page==P_WELCOME);
  tap(&m,P_BOTTOM);
- assert(m.page==P_FORTUNE&&m.fortune.tutorial);p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn);
- assert(p_menu_count(&m)==0);tap(&m,P_BOTTOM);assert(m.page==P_FORTUNE);
- m.sensor=P_SENSOR_READY;p_model_shake(&m,800,0,now);now+=10000;p_tick(&m,now);assert(m.fortune.progress_ms==800);
- assert(!m.tutorial_seen);draw_slip(&m,P_FORTUNE_TARGET_MS-800,UINT32_MAX);assert(m.fortune.index==114&&m.tutorial_seen&&m.dirty);
- choose(&m,0);assert(m.fortune.tutorial&&!m.fortune.revealed&&!m.fortune.drawn);draw_slip(&m,P_FORTUNE_TARGET_MS,UINT32_MAX);assert(m.fortune.index<114);
- choose(&m,1);choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial);
+ assert(m.page==P_MAZE&&m.maze.running&&m.maze.level==0&&m.tutorial_seen&&m.dirty);
+ m.cue_pending=P_CUE_NONE;
+ tap(&m,P_BOTTOM);assert(m.maze.paused);choose(&m,3);assert(m.page==P_HOME&&m.focus==3);
+ /* Fortune works directly from Home without tutorial mode. */
+ choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial);
  m.sensor=P_SENSOR_READY;draw_slip(&m,P_FORTUNE_TARGET_MS,UINT32_MAX);assert(m.fortune.index==383);
  uint8_t buf[P_SAVE_CAP];size_t len=p_save_encode(&m,7,now,buf,sizeof buf);p_model_t next; p_init(&next,0,0,384,0);
  assert(p_save_decode(&next,buf,len,0,NULL)&&next.tutorial_seen);p_boot_begin(&next);p_boot_visible(&next,100);p_tick(&next,3400);assert(next.page==P_HOME);
 }
 
-/* A Motion board whose sensor does not answer on first boot still reaches home. */
+/* A Motion board whose sensor is missing still reaches home cleanly from Maze. */
 static void silent_sensor_onboarding_home(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);
  assert(m.page==P_WELCOME);now=3405;tap(&m,P_BOTTOM);
- assert(m.page==P_FORTUNE && m.fortune.tutorial);
- m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==0);now=3410;p_tick(&m,now);tap(&m,P_BOTTOM);
- p_tick(&m,6409);assert(m.page==P_FORTUNE);p_tick(&m,6410);now=6411;
- assert(m.page==P_HOME && m.tutorial_seen);
+ assert(m.page==P_MAZE && m.tutorial_seen);
+ m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==1);now=3410;tap(&m,P_BOTTOM);
+ assert(m.page==P_HOME && m.focus==3);
  choose(&m,0);assert(!m.fortune.tutorial);choose(&m,0);assert(m.page==P_HOME);
  choose(&m,4);m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==1);choose(&m,0);assert(m.page==P_HOME);
 }
 
-/* A standard Passport (no QMI8658A) running this firmware: no shake onboarding,
+/* A standard Passport (no QMI8658A) running this firmware: no shake/maze onboarding,
  * a skippable logo, and Motion-only pages that never wait for a sensor. */
 static void standard_board(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_model_hardware(&m,false);assert(m.standard_hw&&m.sensor==P_SENSOR_MISSING);
  p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);now=3410;
-#ifdef PASSPORT_INTL
- assert(m.page==P_WELCOME&&!m.tutorial_seen&&p_menu_count(&m)==1);
- tap(&m,P_BOTTOM);
- assert(m.page==P_HOME&&m.tutorial_seen&&p_menu_count(&m)==6);
-#else
- assert(m.page==P_HOME&&!m.tutorial_seen&&p_menu_count(&m)==6);
-#endif
+ assert(m.page==P_HOME&&p_menu_count(&m)==6);
+ choose(&m,3);assert(m.page==P_MAZE&&m.sensor==P_SENSOR_MISSING&&p_menu_count(&m)==1);
+ tap(&m,P_BOTTOM);assert(m.page==P_HOME&&m.focus==3);
  choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial&&m.sensor==P_SENSOR_MISSING&&m.ab.state==P_AB_IDLE);
  p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn&&!m.fortune.progress_ms&&m.ab.state==P_AB_IDLE);
  /* Holding Top < 2000ms -> P_AB_TOO_SHORT */
@@ -131,17 +133,12 @@ static void standard_board(void) {
  choose(&m,2);assert(m.page==P_TIMER&&m.sensor==P_SENSOR_MISSING);
  p_model_t s;p_init(&s,0,0,384,0);p_model_hardware(&s,false);p_boot_begin(&s);p_boot_visible(&s,0);
  now=500;tap(&s,P_BOTTOM);
-#ifdef PASSPORT_INTL
- assert(s.page==P_BOOT);
- p_tick(&s,3400);assert(s.page==P_WELCOME);
-#else
  assert(s.page==P_HOME);
-#endif
  p_model_t mo;p_init(&mo,0,0,384,0);p_model_hardware(&mo,true);assert(!mo.standard_hw);
  p_boot_begin(&mo);p_boot_visible(&mo,0);now=500;tap(&mo,P_BOTTOM);assert(mo.page==P_BOOT);
  p_tick(&mo,3400);assert(mo.page==P_WELCOME);
  now=3410;tap(&mo,P_BOTTOM);
- assert(mo.page==P_FORTUNE&&mo.fortune.tutorial&&mo.sensor==P_SENSOR_STARTING);
+ assert(mo.page==P_MAZE&&mo.maze.running&&mo.sensor==P_SENSOR_STARTING);
 }
 
 /* First boot finishes its logo even when a wake key is held. */
@@ -393,7 +390,7 @@ static void timer_face_down(void) {
 }
 
 int main(void) {
- complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); fortune_onboarding();silent_sensor_onboarding_home();standard_board();
+ complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); maze_onboarding_and_fortune();silent_sensor_onboarding_home();standard_board();
  timer_background_pause_alarm(); sleep_wake_and_large_time(); alarm_during_held_press();
  boot_first_frame_and_skip();controller_navigation_and_keys();controller_linked_zone();timer_face_down();
  puts("model: 14 behavioral groups passed"); return 0;
