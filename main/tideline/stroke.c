@@ -31,23 +31,23 @@ bool stroke_sample(stroke_detector_t *d, uint32_t ms, int gx, int gy, int gz, in
     float change=az-d->rest_z, speed=hypotf(hypotf(x,y),z);
     d->rest_z += (1-expf(-(float)step/420))*change;
     int sign=(x>0)-(x<0);
-    if (speed < 40 && abs(load-1000) < 150) d->quiet_ms += step;
+    if (speed < 38 && abs(load-1000) < 150) d->quiet_ms += step;
     else d->quiet_ms = 0;
-    if (d->quiet_ms >= 180 || !d->has_hit || ms-d->last_hit >= 1500) d->stroke_sign=0;
-    if (sign != d->sign || fabsf(x)<35) { d->load_ms=0; d->has_load=false; d->spent=false; }
+    if (d->quiet_ms >= 95 || !d->has_hit || ms-d->last_hit >= 520) d->stroke_sign=0;
+    if (sign != d->sign || fabsf(x)<30) { d->load_ms=0; d->has_load=false; d->spent=false; }
     d->sign=sign;
-    if (fabsf(x)>=35 && -sign*change>=350 && load>=1280) {
+    if (fabsf(x)>=30 && -sign*change>=230 && load>=1160) {
         d->load_ms+=step;
-        if (d->load_ms>=35) { d->has_load=true; d->last_load=ms; }
+        if (d->load_ms>=18) { d->has_load=true; d->last_load=ms; }
     } else d->load_ms=0;
-    if (!d->spent && sign != -d->stroke_sign && (!d->has_hit || ms-d->last_hit>=280) &&
-        d->has_load && ms-d->last_load<=100 && fabsf(x)>=75 && speed>=95) {
+    if (!d->spent && sign != -d->stroke_sign && (!d->has_hit || ms-d->last_hit>=200) &&
+        d->has_load && ms-d->last_load<=90 && fabsf(x)>=60 && speed>=80) {
         d->spent=d->has_hit=d->pending=true;
         d->last_hit=ms; d->stroke_sign=sign; d->speed=0;
     }
     if (!d->pending) return false;
     if (speed>d->speed) { d->speed=speed; d->peak_y=y; d->peak_z=z; }
-    if (d->speed<285 && ms-d->last_hit<40) return false;
+    if (d->speed<210 && ms-d->last_hit<20) return false;
     d->pending=false;
     out->power=fminf(1,d->speed/390);
     out->aim=fminf(1,fmaxf(-1,(d->peak_z+.35f*d->peak_y)/fmaxf(80,d->speed*.63f)));
