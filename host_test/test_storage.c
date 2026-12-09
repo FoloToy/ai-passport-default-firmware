@@ -149,6 +149,16 @@ static void set_failure_keeps_previous_record(void) {
  power_loss();model(&restored,100);assert(p_storage_load(&restored,100));
  assert(restored.volume_index==1);identity_survives();
 }
+static void maze_stats_roundtrip(void) {
+ p_model_t m,restored;model(&m,0);assert(p_storage_load(&m,0));
+ m.maze.unlocked_level=3;m.maze.best_ms[0]=4120;m.maze.best_ms[2]=9850;
+ m.maze.total_clears=5;m.maze.trap_falls=7;m.maze.save_dirty=true;
+ assert(p_storage_save_maze(&m) && !m.maze.save_dirty);
+ power_loss();model(&restored,500);assert(p_storage_load(&restored,500));
+ assert(restored.maze.unlocked_level==3 && restored.maze.best_ms[0]==4120 && restored.maze.best_ms[2]==9850);
+ assert(restored.maze.total_clears==5 && restored.maze.trap_falls==7);
+ identity_survives();
+}
 int main(void) {
  const struct { const char *name;void (*run)(void); } tests[]={
   {"first save and alternating records",first_save_and_alternation},
@@ -158,7 +168,8 @@ int main(void) {
   {"NO_FREE_PAGES without erase",no_free_pages_never_erases},
   {"NEW_VERSION without erase",new_version_never_erases},
   {"set failure retains previous record",set_failure_keeps_previous_record},
-  {"failed reload invalidates stale writer",failed_reload_invalidates_writer}
+  {"failed reload invalidates stale writer",failed_reload_invalidates_writer},
+  {"maze stats persistence",maze_stats_roundtrip}
  };
  unsigned failed=0;
  for(unsigned i=0;i<sizeof(tests)/sizeof(tests[0]);i++) {

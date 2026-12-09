@@ -58,6 +58,10 @@ static unsigned last_fortune_stage,shown_hint;
 static int stick_from,stick_to,shown_stick_y,shown_open,stick_mouth;
 static unsigned drawn_focus,shown_jar_ms;
 static p_sensor_status_t drawn_sensor;
+static lv_obj_t *maze_ball,*maze_tilt_dot,*maze_time_lbl;
+static bool maze_active,maze_drawn_trap;
+static int16_t maze_drawn_bx,maze_drawn_by,maze_drawn_dx,maze_drawn_dy;
+static uint32_t maze_drawn_tenths;
 
 static lv_obj_t *box_in(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,int radius) {
     lv_obj_t *o=lv_obj_create(parent);
@@ -243,16 +247,31 @@ static void controller_mark(int x,int y,uint32_t color,uint32_t detail) {
     stroke(x,y,body,9,color,2);stroke(x,y,lcd,5,detail,2);stroke(x,y,key,2,color,2);
     stroke(x,y,wave1,3,detail,2);stroke(x,y,wave2,2,color,2);
 }
-/* Shake (0) and controller (4) need the QMI8658A; a standard board shows them
- * dimmed and the footer says why, instead of hiding entries users read about. */
-static bool motion_tile(const p_model_t *m,unsigned i){return m->standard_hw && (i==0||i==4);}
+/* Maze + ball mark for Cyberpunk home tile and sensor status screens. */
+static void maze_mark(int x,int y,bool dim) {
+    uint32_t wall=dim?MUTED:CYAN,ball=dim?MUTED:PINK,goal=dim?MUTED:LIME;
+    lv_obj_t *f=box(x,y,40,36,BG,5);
+    lv_obj_set_style_border_width(f,2,0);
+    lv_obj_set_style_border_color(f,lv_color_hex(wall),0);
+    box(x+2,y+16,16,2,wall,0);
+    box(x+16,y+8,2,10,wall,0);
+    box(x+26,y+2,2,17,wall,0);
+    box(x+14,y+25,13,2,wall,0);
+    box(x+6,y+6,7,7,ball,4);
+    lv_obj_t *g=box(x+27,y+22,8,8,BG,4);
+    lv_obj_set_style_border_width(g,2,0);
+    lv_obj_set_style_border_color(g,lv_color_hex(goal),0);
+}
+/* Shake (0), Maze (3) and controller (4) need the QMI8658A; a standard board
+ * shows them dimmed and the footer says why. */
+static bool motion_tile(const p_model_t *m,unsigned i){return m->standard_hw && (i==0||i==3||i==4);}
 static void home(const p_model_t *m,int battery,uint64_t now) {
     header(m->standard_hw?"即刻开玩":"Motion Play",battery);
     if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,40,44,PINK);theme_icon(P_ICON_STAR,188,44,PINK);}
-    const char *names[]={"摇一摇抽签","名片相册","番茄钟","新手教程","体感手柄","更多玩法"};
+    const char *names[]={"摇一摇抽签","名片相册","番茄钟","重力迷宫","体感手柄","更多玩法"};
     const lv_image_dsc_t *icons[]={NULL,&p_art_nav_card,&p_art_nav_timer,
-        &p_art_open_book_64,NULL,&p_art_nav_video};
-    static const unsigned symbols[]={0,P_ICON_PHOTO,P_ICON_TOMATO,P_ICON_BOOK,0,P_ICON_MORE};
+        NULL,NULL,&p_art_nav_video};
+    static const unsigned symbols[]={0,P_ICON_PHOTO,P_ICON_TOMATO,P_ICON_MAZE,0,P_ICON_MORE};
     for(unsigned i=0;i<6;i++){
         int x=13+(int)(i%2)*110,y=simple_theme()?72+(int)(i/2)*73:67+(int)(i/2)*75;
         bool selected=i==m->focus;
@@ -265,6 +284,7 @@ static void home(const p_model_t *m,int battery,uint64_t now) {
             else {fortune_art=art(x+32,y+2,&p_fortune_icon[ui_theme]);if(dim)lv_obj_set_style_image_opa(fortune_art,LV_OPA_40,0);}
         }else {
             if(i==4)controller_mark(x+32,y+5,dim?MUTED:CYAN,dim?MUTED:PINK);
+            else if(i==3)maze_mark(x+32,y+5,dim);
             else if(i)art(x+20,y-2,icons[i]);
             else {fortune_art=art(x+32,y+3,&p_fortune_icon[ui_theme]);if(dim)lv_obj_set_style_image_opa(fortune_art,LV_OPA_40,0);}
             panel(x,y,104,72,selected);
@@ -288,11 +308,24 @@ static void welcome(const p_model_t *m,int battery) {
     (void)m;
     header("欢迎体验",battery);
     if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,40,44,PINK);theme_icon(P_ICON_STAR,188,44,PINK);}
-    controller_mark(99,76,CYAN,PINK);
-    center(124,"Motion 版",&p_font_20,CYAN);
-    center(150,"支持体感互动",&p_font_24,INK);
-    text(18,188,204,"想一个问题，\n摇一摇开始抽签吧",&p_font_20,MUTED,LV_TEXT_ALIGN_CENTER);
-    button_at(17,244,206,40,true,"按下键开始",true);
+    lv_obj_t *card_bg=box(44,72,152,98,PALE,10);
+    lv_obj_set_style_border_width(card_bg,2,0);
+    lv_obj_set_style_border_color(card_bg,lv_color_hex(CYAN),0);
+    box(56,102,64,6,CYAN,2);
+    box(114,82,6,26,CYAN,2);
+    box(144,102,40,6,CYAN,2);
+    box(84,132,78,6,CYAN,2);
+    box(122,132,6,26,CYAN,2);
+    box(64,83,12,12,PINK,6);
+    lv_obj_t *trap=box(100,146,12,12,0x05070e,6);
+    lv_obj_set_style_border_width(trap,2,0);
+    lv_obj_set_style_border_color(trap,lv_color_hex(PINK),0);
+    lv_obj_t *goal=box(164,142,16,16,BG,8);
+    lv_obj_set_style_border_width(goal,2,0);
+    lv_obj_set_style_border_color(goal,lv_color_hex(LIME),0);
+    box(169,147,6,6,LIME,3);
+    text(14,182,212,"倾斜机身滚动小球，\n避开陷阱到达终点",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    button_at(17,246,206,40,true,"开始游戏",true);
     footer("点击右侧最下方按钮");
 }
 
@@ -777,6 +810,159 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
 /* One generic controller. Before a page connects it only explains how to find it.
  * A linked zone page without a game gets the keys for choosing one; once a game
  * claims the pad everything shown comes from the page, or a neutral mode summary. */
+static void maze_tick_ui(const p_model_t *m,uint64_t now) {
+    if(!maze_active)return;
+    if(maze_ball){
+        int16_t bx=(int16_t)(P_MAZE_ORIGIN_X + (int)lroundf(m->maze.ball_x) - 5);
+        int16_t by=(int16_t)(P_MAZE_ORIGIN_Y + (int)lroundf(m->maze.ball_y) - 5);
+        if(bx!=maze_drawn_bx || by!=maze_drawn_by){
+            maze_drawn_bx=bx;maze_drawn_by=by;
+            lv_obj_set_pos(maze_ball,bx,by);
+        }
+        if(m->maze.trap_flash!=maze_drawn_trap){
+            maze_drawn_trap=m->maze.trap_flash;
+            lv_obj_set_style_bg_color(maze_ball,lv_color_hex(maze_drawn_trap?PINK:(simple_theme()?INK:CYAN)),0);
+        }
+    }
+    if(maze_tilt_dot){
+        int16_t dx=(int16_t)(164 + (int)lroundf(m->maze.tilt_x * 6.0f));
+        int16_t dy=(int16_t)(18 + (int)lroundf(m->maze.tilt_y * 6.0f));
+        if(dx!=maze_drawn_dx || dy!=maze_drawn_dy){
+            maze_drawn_dx=dx;maze_drawn_dy=dy;
+            lv_obj_set_pos(maze_tilt_dot,dx,dy);
+        }
+    }
+    if(maze_time_lbl){
+        uint32_t tenths=m->maze.level_ms/100u;
+        if(tenths!=maze_drawn_tenths){
+            maze_drawn_tenths=tenths;
+            char tbuf[16];
+            snprintf(tbuf,sizeof tbuf,"%u.%us",(unsigned)(tenths/10u),(unsigned)(tenths%10u));
+            lv_label_set_text(maze_time_lbl,tbuf);
+        }
+    }
+    (void)now;
+}
+static void maze_game(const p_model_t *m,uint64_t now) {
+    if(m->standard_hw || m->sensor==P_SENSOR_MISSING){
+        bool standard=m->standard_hw;
+        compact_title("重力迷宫",true);
+        maze_mark(100,92,standard);
+        center(144,standard?motion_needed:sensor_silent,&p_font_24,standard?CYAN:PINK);
+        text(6,184,228,standard?no_sensor:sensor_retry,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        if(standard)center(218,"其他功能都能正常使用",&p_font_16,MUTED);
+        footer("下键返回");
+        return;
+    }
+    if(m->sensor==P_SENSOR_STARTING && !m->maze.running){
+        compact_title("重力迷宫",true);
+        center(146,"正在检测体感",&p_font_24,INK);
+        footer("下键返回");
+        return;
+    }
+    if(!m->maze.running){
+        compact_title("重力迷宫",m->focus==2);
+        maze_mark(100,82,false);
+        char title_buf[48],best_buf[48],lvl_buf[32];
+        snprintf(title_buf,sizeof title_buf,"第 %u 关 · %s",
+                 (unsigned)(m->maze.level+1u),p_maze_title(m->maze.level,false));
+        center(124,title_buf,&p_font_20,INK);
+        uint32_t best=m->maze.best_ms[m->maze.level];
+        if(best){
+            uint32_t bt=best/100u;
+            snprintf(best_buf,sizeof best_buf,"最快纪录 %u.%us",(unsigned)(bt/10u),(unsigned)(bt%10u));
+            center(150,best_buf,&p_font_16,CYAN);
+        }else center(150,"倾斜控制 · 避开陷阱到终点",&p_font_16,MUTED);
+        row(0,m->focus,180,38,"开始游戏");
+        snprintf(lvl_buf,sizeof lvl_buf,"选择关卡  %u / %u",
+                 (unsigned)(m->maze.level+1u),(unsigned)P_MAZE_LEVEL_COUNT);
+        row(1,m->focus,226,38,lvl_buf);
+        nav_hint();
+        return;
+    }
+    if(!simple_theme())cut_frame(4,4,232,313,CYAN,1);
+    char lbuf[20],tbuf[16];
+    snprintf(lbuf,sizeof lbuf,"L%u/%u",(unsigned)(m->maze.level+1u),(unsigned)P_MAZE_LEVEL_COUNT);
+    text(14,10,64,lbuf,&p_font_20,CYAN,LV_TEXT_ALIGN_LEFT);
+    uint32_t tenths=m->maze.level_ms/100u;
+    snprintf(tbuf,sizeof tbuf,"%u.%us",(unsigned)(tenths/10u),(unsigned)(tenths%10u));
+    maze_time_lbl=text(76,10,74,tbuf,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    lv_obj_t *gauge=box(156,10,20,20,PALE,10);
+    lv_obj_set_style_border_width(gauge,1,0);
+    lv_obj_set_style_border_color(gauge,lv_color_hex(LINE),0);
+    maze_tilt_dot=box(164,18,4,4,PINK,2);
+    battery_status(last_battery);
+    if(m->maze.zero_toast_until_ms && now<m->maze.zero_toast_until_ms){
+        lv_obj_t *toast=box(58,8,124,24,CYAN,6);
+        lv_obj_t *tl=lv_label_create(toast);lv_obj_remove_style_all(tl);
+        lv_obj_set_style_text_font(tl,&p_font_16,0);
+        lv_obj_set_style_text_color(tl,lv_color_hex(SELECTED_INK),0);
+        lv_obj_set_style_text_align(tl,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_pos(tl,0,4);lv_obj_set_width(tl,124);
+        lv_label_set_text(tl,"水平已校准");
+    }
+
+    lv_obj_t *arena=box(P_MAZE_ORIGIN_X-1,P_MAZE_ORIGIN_Y-1,P_MAZE_W+2,P_MAZE_H+2,simple_theme()?PALE:0x0a1322,4);
+    lv_obj_set_style_border_width(arena,1,0);
+    lv_obj_set_style_border_color(arena,lv_color_hex(LINE),0);
+
+    p_maze_layout_t lay;
+    p_maze_extract_layout(m->maze.level,&lay);
+    uint32_t wall_col=simple_theme()?(ui_theme==P_THEME_GREEN?0x429b6e:0xc85c94):0x226a8f;
+    for(uint8_t i=0;i<lay.wall_count;i++){
+        box(P_MAZE_ORIGIN_X+lay.walls[i].x,P_MAZE_ORIGIN_Y+lay.walls[i].y,lay.walls[i].w,lay.walls[i].h,wall_col,1);
+    }
+    for(uint8_t i=0;i<lay.trap_count;i++){
+        lv_obj_t *tr=box(P_MAZE_ORIGIN_X+(int)lroundf(lay.traps[i].x)-6,P_MAZE_ORIGIN_Y+(int)lroundf(lay.traps[i].y)-6,12,12,0x05070e,6);
+        lv_obj_set_style_border_width(tr,2,0);
+        lv_obj_set_style_border_color(tr,lv_color_hex(PINK),0);
+    }
+    for(uint8_t i=0;i<lay.bumper_count;i++){
+        lv_obj_t *bm=box(P_MAZE_ORIGIN_X+(int)lroundf(lay.bumpers[i].x)-5,P_MAZE_ORIGIN_Y+(int)lroundf(lay.bumpers[i].y)-5,10,10,CYAN,5);
+        lv_obj_set_style_border_width(bm,2,0);
+        lv_obj_set_style_border_color(bm,lv_color_hex(LIME),0);
+    }
+    lv_obj_t *gl=box(P_MAZE_ORIGIN_X+(int)lroundf(lay.goal.x)-7,P_MAZE_ORIGIN_Y+(int)lroundf(lay.goal.y)-7,14,14,BG,7);
+    lv_obj_set_style_border_width(gl,2,0);
+    lv_obj_set_style_border_color(gl,lv_color_hex(LIME),0);
+    box(P_MAZE_ORIGIN_X+(int)lroundf(lay.goal.x)-2,P_MAZE_ORIGIN_Y+(int)lroundf(lay.goal.y)-2,4,4,LIME,2);
+
+    if(m->maze.paused || m->maze.cleared){
+        lv_obj_t *ov=box(16,66,208,214,BG,12);
+        lv_obj_set_style_border_width(ov,2,0);
+        lv_obj_set_style_border_color(ov,lv_color_hex(m->maze.cleared?LIME:CYAN),0);
+        if(m->maze.cleared){
+            bool final_lvl=m->maze.level+1u>=P_MAZE_LEVEL_COUNT;
+            center(82,final_lvl?"全部通关！":"过关啦！",&p_font_24,LIME);
+            char info[48];
+            snprintf(info,sizeof info,m->maze.new_best?"用时 %u.%us · 新纪录":"用时 %u.%us",
+                     (unsigned)(tenths/10u),(unsigned)(tenths%10u));
+            center(120,info,&p_font_20,INK);
+            button_at(28,162,184,38,m->focus==0,final_lvl?"再玩一轮":"下一关",true);
+            button_at(28,212,184,38,m->focus==1,"返回首页",true);
+        }else{
+            center(76,"已暂停",&p_font_20,CYAN);
+            button_at(28,108,184,32,m->focus==0,"继续游戏",true);
+            button_at(28,146,184,32,m->focus==1,"重玩本关",true);
+            button_at(28,184,184,32,m->focus==2,"校准水平",true);
+            button_at(28,222,184,32,m->focus==3,"返回首页",true);
+        }
+        nav_hint();
+        return;
+    }
+
+    int16_t bx=(int16_t)(P_MAZE_ORIGIN_X+(int)lroundf(m->maze.ball_x)-5);
+    int16_t by=(int16_t)(P_MAZE_ORIGIN_Y+(int)lroundf(m->maze.ball_y)-5);
+    maze_ball=box(bx,by,10,10,m->maze.trap_flash?PINK:(simple_theme()?INK:CYAN),5);
+    box_in(maze_ball,2,2,3,3,0xffffff,2);
+    maze_active=true;
+    maze_drawn_bx=bx;maze_drawn_by=by;
+    maze_drawn_dx=164+(int16_t)lroundf(m->maze.tilt_x*6.0f);
+    maze_drawn_dy=18+(int16_t)lroundf(m->maze.tilt_y*6.0f);
+    lv_obj_set_pos(maze_tilt_dot,maze_drawn_dx,maze_drawn_dy);
+    maze_drawn_tenths=tenths;maze_drawn_trap=m->maze.trap_flash;
+    footer("上键校零 · 下键暂停");
+}
 static void controller_play(const p_model_t *m,uint64_t now) {
     const p_pad_view_t *v=&m->pad;
     if(v->slot && v->layout.count){widget_screen(m,now);return;}
@@ -826,12 +1012,13 @@ static void controller_play(const p_model_t *m,uint64_t now) {
 }
 
 static void more(const p_model_t *m) {
-    compact_title("更多玩法",m->focus==5);
-    row(0,m->focus,78,34,"声音与屏幕");
-    row(1,m->focus,117,34,"主题");
-    row(2,m->focus,156,50,"通过 APP/小程序\n换一个玩法");
-    row(3,m->focus,211,34,"固件更新");
-    row(4,m->focus,250,34,"下载 APP");
+    compact_title("更多玩法",m->focus==6);
+    row(0,m->focus,74,32,"声音与屏幕");
+    row(1,m->focus,109,32,"主题");
+    row(2,m->focus,144,32,"新手教程");
+    row(3,m->focus,179,32,"换一个玩法");
+    row(4,m->focus,214,32,"固件更新");
+    row(5,m->focus,249,32,"下载 APP");
     nav_hint();
 }
 static void download_app(const p_model_t *m) {
@@ -922,6 +1109,9 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
             drawn_frame(m,now);last_revision=m->revision;return;
         }
         if(m->page==P_BOOT) {boot_update(m,now);return;}
+        if(m->page==P_MAZE && m->revision==last_revision && maze_active){
+            maze_tick_ui(m,now);return;
+        }
         /* Live pad values and the exit bar never rebuild the tree. */
         if(m->page==P_PAD_PLAY && m->revision==last_revision && (widget_on || (exit_fill && battery==last_battery))) {
             if(widget_on)widget_tick(m);
@@ -938,6 +1128,7 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     drawn_sensor=m->sensor;drawn_focus=m->focus;
     lv_obj_clean(root);stroke_used=0;action_count=0;
     exit_fill=NULL;widget_on=false;widget_guard=NULL;widget_cell[0]=NULL;
+    maze_active=false;maze_ball=NULL;maze_tilt_dot=NULL;maze_time_lbl=NULL;
     memset(widget_fill,0,sizeof widget_fill);memset(widget_number,0,sizeof widget_number);
     if(!(m->page==P_PAD_PLAY && m->pad.slot && m->pad.layout.count))set_rotation(0);
     lv_image_cache_drop(&avatar_dsc);lv_image_cache_drop(&photo_dsc);
@@ -957,6 +1148,7 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     case P_TIMER_RESET:reset(m);break;
     case P_ALARM:alarm(m);break;
     case P_CONTROLLER:case P_PAD_PLAY:controller_play(m,now);break;
+    case P_MAZE:maze_game(m,now);break;
     case P_BOOT:boot(m,now);break;
     case P_MORE:more(m);break;
     case P_DOWNLOAD_APP:download_app(m);break;

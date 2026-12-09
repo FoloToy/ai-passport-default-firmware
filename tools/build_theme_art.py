@@ -86,7 +86,7 @@ def main():
     # Icons are editable vector masks, rasterized with Sharp at four times the
     # target size for clean 4bpp antialiasing. Color is chosen by native LVGL.
     subprocess.run(['node',str(ROOT/'tools/rasterize_theme_icons.cjs')],check=True)
-    icon_names = ('book','photo','tomato','people','more','tomato_fill','tomato_leaf','star')
+    icon_names = ('book','photo','tomato','people','more','tomato_fill','tomato_leaf','star','maze')
     desc = []
     for name in icon_names:
         im = Image.open(ASSETS/'icons'/f'{name}.png').convert('RGBA')
