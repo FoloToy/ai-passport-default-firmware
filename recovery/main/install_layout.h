@@ -24,6 +24,7 @@ typedef struct {
 } install_layout_t;
 /* Input MD5 must be checked by the caller. Output MD5 is filled by the caller. */
 bool install_layout_build(const uint8_t *table, install_layout_t *plan);
+bool install_layout_build_for_app(const uint8_t *table, uint32_t app_offset, uint32_t app_bytes, uint32_t total_size, install_layout_t *plan);
 
 bool install_writable(uint32_t at,uint32_t size);
 bool install_default_app_plan(install_layout_t *plan,const uint8_t *incoming,const uint8_t *current,uint32_t bytes);

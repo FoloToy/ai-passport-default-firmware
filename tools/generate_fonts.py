@@ -53,7 +53,7 @@ def build_plan(root=ROOT,fallback_bpp=2):
       'p_font_card_20':{'native_px':20,'bpp':fallback_bpp,'codepoints':dynamic,'role':'GB2312动态名片补充字库'},
       'p_font_20':{'native_px':20,'bpp':4,'codepoints':body,'fallback':'p_font_card_20','role':'主操作与业务文本'},
       'p_font_24':{'native_px':24,'bpp':4,'codepoints':ui,'role':'标题和固定内容'},
-      'p_font_answers_32':{'native_px':32,'bpp':4,'codepoints':answer_chars,'role':'幸运签签文大字'},
+      'p_font_answers_32':{'native_px':32,'bpp':4,'codepoints':answer_chars|set(range(32,127)),'role':'幸运签签文大字'},
       'p_font_40':{'native_px':40,'bpp':4,'codepoints':codepoints('? '),'role':'书本问号'},
       'p_font_64':{'native_px':64,'bpp':4,'codepoints':codepoints('0123456789: '),'role':'计时数字'},
     }

@@ -5,6 +5,8 @@
 #include "passport_content.h"
 #include "passport_ui.h"
 #include "passport_audio.h"
+#include "passport_card.h"
+#include "passport_rtttl.h"
 #include "passport_storage.h"
 #include "passport_power.h"
 #include "passport_runtime.h"
@@ -85,10 +87,12 @@ void app_main(void){
     else if(esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_UNDEFINED)p_boot_begin(&model);
     ESP_LOGI("passport","start page=%u focus=%u installer_return=%u",(unsigned)model.page,(unsigned)model.focus,return_focus);
     model.audio_error=!p_audio_init();
+    static char boot_rtttl[P_RTTTL_MAX];
+    size_t boot_rtttl_len=p_card_load_boot_score(boot_rtttl,sizeof boot_rtttl);
+    if(boot_rtttl_len)p_audio_set_boot_score(boot_rtttl,boot_rtttl_len);
     inputs=xQueueCreate(32,sizeof(input_t));
     if(!inputs){ESP_LOGE("passport","Cannot allocate input queue");return;}
-    /* Returning from the installer: keep its last frame lit until ours is drawn. */
-    if(return_focus)(void)bsp_display_adopt();
+    /* Cold-init display cleanly when returning from installer to prevent white-screen glitches. */
     ESP_ERROR_CHECK(bsp_display_init());
     if(!bsp_lvgl_init()){ESP_LOGE("passport","Cannot start display");return;}
     p_battery_init(&gauge,now);(void)battery_poll(now);(void)battery_poll(now_ms());
@@ -101,6 +105,7 @@ void app_main(void){
     uint64_t next_save=0,next_stats=now+60000;
     uint32_t handoff_ticket=0;uint64_t handoff_at=0;
     p_page_t logged_page=model.page;
+    bool ab_listening=false;
     for(;;){
         now=now_ms();bool boot_was_active=model.page==P_BOOT,activity=false;const uint64_t loop_start=now;
         bool was_armed=power.armed,input_ready=p_power_input_ready(&power,bsp_button_read_mv(),now);
@@ -124,6 +129,12 @@ void app_main(void){
         p_tick(&model,now);
         if(boot_was_active&&model.page!=P_BOOT)p_audio_stop_boot();
         activity=p_runtime_update(&runtime,now)||activity;
+        size_t updated_score_len=0;bool preview_score=false;
+        if(p_card_take_score_update(boot_rtttl,sizeof boot_rtttl,&updated_score_len,&preview_score)){
+            p_audio_set_boot_score(boot_rtttl,updated_score_len);
+            if(preview_score&&updated_score_len)p_audio_play_score(boot_rtttl,updated_score_len,p_volume_percent(&model));
+            else if(!updated_score_len)p_audio_stop();
+        }
         now=now_ms();
         bool shaking_page=model.page==P_FORTUNE&&!model.fortune.revealed&&!model.fortune.drawn;
         p_imu_mode_t motion_mode=model.standard_hw?IMU_OFF:shaking_page?IMU_FORTUNE:
@@ -153,6 +164,34 @@ void app_main(void){
         }
         p_audio_shake(motion_mode==IMU_FORTUNE && shaking_page &&
                       motion.status==P_SENSOR_READY && motion.moving, p_volume_percent(&model));
+        if(model.standard_hw && model.page==P_PAD_PLAY){
+            p_game_tick(&model,esp_random(),now);
+            if(model.game.running && !model.game.paused && !model.game.over)activity=true;
+        }
+        if(model.standard_hw && model.page==P_FORTUNE){
+            bool want_listen = model.ab.state==P_AB_LISTENING && !model.ab.pending_release;
+            if(want_listen && !ab_listening){
+                p_audio_ab_start();
+                ab_listening=true;
+            }
+            if(ab_listening){
+                if(model.ab.state==P_AB_LISTENING && model.ab.pending_release){
+                    uint32_t voiced=0;int32_t peak=-9600;bool err=false;
+                    p_audio_ab_stop(&voiced,&peak,&err);
+                    ab_listening=false;
+                    p_model_ab_complete(&model,voiced,peak,err,esp_random(),now);
+                }else if(model.ab.state==P_AB_LISTENING){
+                    model.ab.level=p_audio_ab_level();
+                    activity=true;
+                }else{
+                    p_audio_ab_stop(NULL,NULL,NULL);
+                    ab_listening=false;
+                }
+            }
+        }else if(ab_listening){
+            p_audio_ab_stop(NULL,NULL,NULL);
+            ab_listening=false;
+        }
         if(model.cue_pending){p_audio_cue((p_cue_t)model.cue_pending,p_volume_percent(&model));model.cue_pending=P_CUE_NONE;}
         /* Must follow input/expiry/session processing: an upload whose page was
          * left, superseded or cancelled may not receive a false display DONE. */

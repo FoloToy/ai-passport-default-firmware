@@ -159,7 +159,7 @@ static esp_err_t transfer_pass(const install_source_t *work,install_layout_t *pl
 }
 
 esp_err_t installer_apply(const install_source_t *work,install_progress_t progress) {
-    bool merged=work->app_offset==APP_OFFSET;
+    bool merged=work->app_offset>=APP_OFFSET && (work->app_offset%0x10000u)==0;
     if(strncmp(work->url,"https://",8) || (!merged && work->app_offset) ||
        work->total_size<=work->app_offset || work->total_size>(merged?0x800000u:0x600000u))return ESP_ERR_INVALID_ARG;
     install_layout_t *plan=calloc(1,sizeof(*plan));
@@ -170,9 +170,9 @@ esp_err_t installer_apply(const install_source_t *work,install_progress_t progre
     err=transfer_pass(work,plan,table,&app_bytes,false,buffer,progress);
     if(err!=ESP_OK)goto done;
     if(!merged){err=esp_flash_read(NULL,table,0x8000,INSTALL_TABLE_SIZE);if(err!=ESP_OK)goto done;}
-    if(!table_md5(table,false) || !install_layout_build(table,plan) || app_bytes>plan->app_size){err=ESP_ERR_NOT_SUPPORTED;goto done;}
+    if(!table_md5(table,false) || !install_layout_build_for_app(table,merged?work->app_offset:APP_OFFSET,app_bytes,merged?work->total_size:0,plan) || app_bytes>plan->app_size){err=ESP_ERR_NOT_SUPPORTED;goto done;}
     if(work->expected_version){
-        if(!merged || strcmp(work->url,UPDATE_DOWNLOAD_URL)){err=ESP_ERR_INVALID_ARG;goto done;}
+        if(work->app_offset!=APP_OFFSET || strcmp(work->url,UPDATE_DOWNLOAD_URL)){err=ESP_ERR_INVALID_ARG;goto done;}
         err=esp_flash_read(NULL,buffer,0x8000,INSTALL_TABLE_SIZE);
         if(err!=ESP_OK)goto done;
         if(!table_md5(buffer,false) || !install_default_app_plan(plan,table,buffer,app_bytes)){

@@ -22,13 +22,16 @@ static void navigation_and_long_release(void) {
  p_input(&m,P_OK,P_PRESS,now,0); p_input(&m,P_OK,P_LONG,now+900,0);
  assert(m.page==P_TUTORIAL); p_input(&m,P_OK,P_RELEASE,now+950,0);
  assert(m.page==P_TUTORIAL); now+=1000;choose(&m,0);assert(m.page==P_HOME&&m.focus==3);
- choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==5);
- choose(&m,0); assert(m.page==P_SETTINGS && p_menu_count(&m)==4);
+ choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==6);
+ choose(&m,0); assert(m.page==P_SETTINGS && p_menu_count(&m)==5);
  choose(&m,0); assert(m.volume_index==4 && m.dirty);
  choose(&m,0); assert(m.volume_index==0);
  choose(&m,1); assert(m.brightness_index==2);
  choose(&m,2); assert(m.test_chime_pending);
- choose(&m,3); assert(m.page==P_MORE&&m.focus==0);
+ p_lang_t orig_lang=m.lang;
+ choose(&m,3); assert(m.page==P_SETTINGS && m.lang!=orig_lang);
+ choose(&m,3); assert(m.page==P_SETTINGS && m.lang==orig_lang);
+ choose(&m,4); assert(m.page==P_MORE&&m.focus==0);
  choose(&m,1); assert(m.page==P_THEMES && p_menu_count(&m)==4);
  choose(&m,1); assert(m.page==P_THEMES && m.theme==P_THEME_GREEN);
  choose(&m,2); assert(m.page==P_THEMES && m.theme==P_THEME_PINK);
@@ -41,7 +44,8 @@ static void navigation_and_long_release(void) {
  p_back(&m,now);assert(m.page==P_MORE&&m.focus==2);
  choose(&m,2);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
  choose(&m,3);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==3);
- choose(&m,4); assert(m.page==P_HOME && m.focus==5);
+ choose(&m,4);assert(m.page==P_DOWNLOAD_APP && p_menu_count(&m)==1);choose(&m,0);assert(m.page==P_MORE&&m.focus==4);
+ choose(&m,5); assert(m.page==P_HOME && m.focus==5);
  choose(&m,4); assert(m.page==P_PAD_PLAY && p_menu_count(&m)==1);
  choose(&m,0); assert(m.page==P_HOME && m.focus==4);
 }
@@ -59,6 +63,10 @@ static void draw_slip(p_model_t *m,unsigned active_ms,uint32_t random) {
 }
 static void fortune_onboarding(void) {
  p_model_t m;now=100;p_init(&m,0,0,384,now);p_boot_begin(&m);p_boot_visible(&m,now);now+=3300;p_tick(&m,now);
+ assert(m.page==P_WELCOME&&p_menu_count(&m)==1&&!m.tutorial_seen);
+ p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(m.page==P_WELCOME&&!m.fortune.drawn);
+ tap(&m,P_TOP);tap(&m,P_MIDDLE);assert(m.page==P_WELCOME);
+ tap(&m,P_BOTTOM);
  assert(m.page==P_FORTUNE&&m.fortune.tutorial);p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn);
  assert(p_menu_count(&m)==0);tap(&m,P_BOTTOM);assert(m.page==P_FORTUNE);
  m.sensor=P_SENSOR_READY;p_model_shake(&m,800,0,now);now+=10000;p_tick(&m,now);assert(m.fortune.progress_ms==800);
@@ -73,6 +81,7 @@ static void fortune_onboarding(void) {
 /* A Motion board whose sensor does not answer on first boot still reaches home. */
 static void silent_sensor_onboarding_home(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);
+ assert(m.page==P_WELCOME);now=3405;tap(&m,P_BOTTOM);
  assert(m.page==P_FORTUNE && m.fortune.tutorial);
  m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==0);now=3410;p_tick(&m,now);tap(&m,P_BOTTOM);
  p_tick(&m,6409);assert(m.page==P_FORTUNE);p_tick(&m,6410);now=6411;
@@ -86,19 +95,53 @@ static void silent_sensor_onboarding_home(void) {
 static void standard_board(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_model_hardware(&m,false);assert(m.standard_hw&&m.sensor==P_SENSOR_MISSING);
  p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);now=3410;
+#ifdef PASSPORT_INTL
+ assert(m.page==P_WELCOME&&!m.tutorial_seen&&p_menu_count(&m)==1);
+ tap(&m,P_BOTTOM);
+ assert(m.page==P_HOME&&m.tutorial_seen&&p_menu_count(&m)==6);
+#else
  assert(m.page==P_HOME&&!m.tutorial_seen&&p_menu_count(&m)==6);
- choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial&&m.sensor==P_SENSOR_MISSING&&p_menu_count(&m)==1);
- p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn&&!m.fortune.progress_ms);
- p_tick(&m,now+10000);now+=10000;assert(m.page==P_FORTUNE);
- choose(&m,0);assert(m.page==P_HOME&&m.focus==0);
- choose(&m,4);assert(m.page==P_PAD_PLAY&&m.sensor==P_SENSOR_MISSING&&p_menu_count(&m)==1);
- choose(&m,0);assert(m.page==P_HOME&&m.focus==4);
+#endif
+ choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial&&m.sensor==P_SENSOR_MISSING&&m.ab.state==P_AB_IDLE);
+ p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn&&!m.fortune.progress_ms&&m.ab.state==P_AB_IDLE);
+ /* Holding Top < 2000ms -> P_AB_TOO_SHORT */
+ p_input(&m,P_TOP,P_PRESS,now+10,0);assert(m.ab.state==P_AB_LISTENING&&!m.ab.pending_release);
+ p_input(&m,P_TOP,P_RELEASE,now+600,0);assert(m.ab.state==P_AB_LISTENING&&m.ab.pending_release);
+ p_model_ab_complete(&m,500,-2500,false,7,now+600);assert(m.ab.state==P_AB_TOO_SHORT);
+ p_tick(&m,now+2300);now+=2300;assert(m.ab.state==P_AB_IDLE);
+ /* Holding Top >= 2000ms with silent mic -> P_AB_NO_VOICE */
+ p_input(&m,P_TOP,P_PRESS,now+10,0);assert(m.ab.state==P_AB_LISTENING);
+ p_input(&m,P_TOP,P_RELEASE,now+2400,0);assert(m.ab.pending_release);
+ p_model_ab_complete(&m,100,-5000,false,7,now+2400);assert(m.ab.state==P_AB_NO_VOICE);
+ p_tick(&m,now+4100);now+=4100;assert(m.ab.state==P_AB_IDLE);
+ /* Holding Top >= 2000ms with voice -> P_AB_PAGE_TURN -> P_AB_ANSWER */
+ p_input(&m,P_TOP,P_PRESS,now+10,0);assert(m.ab.state==P_AB_LISTENING);
+ p_input(&m,P_TOP,P_RELEASE,now+2500,0);assert(m.ab.pending_release);
+ p_model_ab_complete(&m,600,-2400,false,7,now+2500);assert(m.ab.state==P_AB_PAGE_TURN&&m.ab.answer_index==7);
+ p_tick(&m,now+3500);now+=3500;assert(m.page==P_FORTUNE&&m.ab.state==P_AB_ANSWER);
+ tap(&m,P_BOTTOM);assert(m.page==P_HOME&&m.focus==0&&m.ab.state==P_AB_IDLE);
+ choose(&m,4);assert(m.page==P_PAD_PLAY&&m.sensor==P_SENSOR_MISSING&&!m.game.running);
+ choose(&m,0);assert(m.page==P_PAD_PLAY&&m.game.running&&m.game.lane==1);
+ p_input(&m,P_TOP,P_PRESS,now+50,0);assert(m.game.lane==0);
+ p_input(&m,P_TOP,P_RELEASE,now+80,0);
+ p_input(&m,P_BOTTOM,P_PRESS,now+100,0);p_input(&m,P_BOTTOM,P_RELEASE,now+120,0);
+ assert(m.game.paused);
+ tap(&m,P_DOWN);tap(&m,P_DOWN);tap(&m,P_BOTTOM);
+ assert(m.page==P_HOME&&m.focus==4);
  choose(&m,2);assert(m.page==P_TIMER&&m.sensor==P_SENSOR_MISSING);
  p_model_t s;p_init(&s,0,0,384,0);p_model_hardware(&s,false);p_boot_begin(&s);p_boot_visible(&s,0);
- now=500;tap(&s,P_BOTTOM);assert(s.page==P_HOME);
+ now=500;tap(&s,P_BOTTOM);
+#ifdef PASSPORT_INTL
+ assert(s.page==P_BOOT);
+ p_tick(&s,3400);assert(s.page==P_WELCOME);
+#else
+ assert(s.page==P_HOME);
+#endif
  p_model_t mo;p_init(&mo,0,0,384,0);p_model_hardware(&mo,true);assert(!mo.standard_hw);
  p_boot_begin(&mo);p_boot_visible(&mo,0);now=500;tap(&mo,P_BOTTOM);assert(mo.page==P_BOOT);
- p_tick(&mo,3400);assert(mo.page==P_FORTUNE&&mo.fortune.tutorial&&mo.sensor==P_SENSOR_STARTING);
+ p_tick(&mo,3400);assert(mo.page==P_WELCOME);
+ now=3410;tap(&mo,P_BOTTOM);
+ assert(mo.page==P_FORTUNE&&mo.fortune.tutorial&&mo.sensor==P_SENSOR_STARTING);
 }
 
 /* First boot finishes its logo even when a wake key is held. */
@@ -163,7 +206,7 @@ static void boot_first_frame_and_skip(void) {
  p_boot_visible(&m,100000);assert(m.boot_sound_pending);
  m.boot_sound_pending=false;p_boot_visible(&m,100050);assert(!m.boot_sound_pending);
  p_tick(&m,103299);assert(m.page==P_BOOT);
- p_tick(&m,103300);assert(m.page==P_FORTUNE);
+ p_tick(&m,103300);assert(m.page==P_WELCOME);
  for(unsigned key=0;key<3;key++) {
   init(&m,3);m.tutorial_seen=true;p_boot_begin(&m);p_boot_visible(&m,100);
   p_input(&m,(p_key_t)key,P_PRESS,120,4);

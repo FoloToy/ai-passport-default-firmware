@@ -18,7 +18,7 @@
 #define STORE_RELATIVE (CARD_FLASH_OFFSET - RESERVED_BASE)
 static SemaphoreHandle_t engine;
 static portMUX_TYPE published_lock = portMUX_INITIALIZER_UNLOCKED;
-static atomic_bool loaded, activity, halting;
+static atomic_bool loaded, activity, halting, installer_requested;
 static atomic_uint presented;
 static card_store_t store;
 static card_rx_t receiver;
@@ -29,6 +29,9 @@ static int published_bank = -1;
 static bool failed, legacy_photo;
 static uint8_t identity[72];
 static char binding_url[P_CARD_LINK_CAP];
+static char pending_score[P_RTTTL_MAX];
+static size_t pending_score_len;
+static bool score_update_pending, score_preview_pending;
 bool p_card_binding_url(char *out,size_t cap) {
   if (!out || !cap) return false;
   out[0]=0;
@@ -66,7 +69,7 @@ static void publish(void *unused) {
   p_card_info_t next = {0};
   next.ready = true;
   next.connected = receiver.connected;
-  next.receiving = receiver.receiving;
+  next.receiving = receiver.receiving || receiver.score_receiving;
   next.decoding = receiver.decoding;
   next.error = failed;
   next.legacy_photo = legacy_photo;
@@ -216,6 +219,37 @@ static bool save_profile(void *unused, const card_profile_t *p) {
   profile_sequence = seq;
   return true;
 }
+static bool save_score(void *unused, const char *score, size_t len) {
+  (void)unused;
+  if (atomic_load(&halting) || len > P_RTTTL_MAX)
+    return false;
+  nvs_handle_t nvs;
+  if (nvs_open_from_partition("nvs", "passport_card", NVS_READWRITE, &nvs) !=
+      ESP_OK)
+    return false;
+  esp_err_t error;
+  if (!len) {
+    error = nvs_erase_key(nvs, "boot_rtttl");
+    if (error == ESP_ERR_NVS_NOT_FOUND)
+      error = ESP_OK;
+  } else {
+    error = nvs_set_blob(nvs, "boot_rtttl", score, len);
+  }
+  if (error == ESP_OK)
+    error = nvs_commit(nvs);
+  nvs_close(nvs);
+  if (error != ESP_OK)
+    return false;
+  portENTER_CRITICAL(&published_lock);
+  if (len)
+    memcpy(pending_score, score, len);
+  pending_score_len = len;
+  score_update_pending = true;
+  score_preview_pending = len > 0;
+  portEXIT_CRITICAL(&published_lock);
+  return true;
+}
+static void request_installer(void *unused) { (void)unused; atomic_store(&installer_requested, true); }
 static void notify(void *unused, uint8_t type, uint8_t status) {
   (void)unused;
   bool before = failed;
@@ -325,7 +359,8 @@ bool p_card_init(void) {
   if (!strcmp(profile.avatar, "custom") &&
       (store.active < 0 || !(store.banks[store.active].flags & 2)))
     memcpy(profile.avatar, "avatar-01", 10);
-  card_rx_ops_t ops = {save_profile, notify, start_decode, publish, NULL};
+  card_rx_ops_t ops = {save_profile, notify, start_decode, publish, NULL,
+                       request_installer, save_score};
   card_rx_init(&receiver, &store, &profile, ops);
   publish(NULL);
   atomic_store(&loaded, true);
@@ -335,6 +370,7 @@ bool p_card_start(void) {
   if (!p_card_init())
     return false;
   atomic_store(&halting, false);
+  atomic_store(&installer_requested, false);
   esp_err_t timer_status = esp_timer_start_periodic(timer, 100000);
   if (timer_status != ESP_OK && timer_status != ESP_ERR_INVALID_STATE)
     return false;
@@ -344,6 +380,7 @@ bool p_card_start(void) {
       identity, sn, (card_ble_callbacks_t){input, connection_changed, NULL});
   if (!ok) {
     atomic_store(&halting, true);
+  atomic_store(&installer_requested, false);
     (void)esp_timer_stop(timer);
     portENTER_CRITICAL(&published_lock);
     published.error = true;
@@ -389,6 +426,54 @@ bool p_card_busy(void) {
   return busy;
 }
 bool p_card_take_activity(void) { return atomic_exchange(&activity, false); }
+bool p_card_take_installer_request(void) { return atomic_exchange(&installer_requested, false); }
+size_t p_card_load_boot_score(char *out, size_t cap) {
+  if (!out || !cap)
+    return 0;
+  (void)nvs_flash_init();
+  nvs_handle_t nvs;
+  size_t n = cap < P_RTTTL_MAX ? cap : P_RTTTL_MAX;
+  bool found = false;
+  if (nvs_open_from_partition("nvs", "passport_card", NVS_READONLY, &nvs) ==
+      ESP_OK) {
+    if (nvs_get_blob(nvs, "boot_rtttl", out, &n) == ESP_OK && n > 0)
+      found = true;
+    nvs_close(nvs);
+  }
+  if (!found)
+    return 0;
+  bool has_notes = false;
+  if (!p_rtttl_valid(out, n, &has_notes) || !has_notes)
+    return 0;
+  return n;
+}
+bool p_card_take_score_update(char *out, size_t cap, size_t *out_len,
+                              bool *preview) {
+  if (!out || !cap || !out_len)
+    return false;
+  bool have = false;
+  size_t len = 0;
+  bool play = false;
+  portENTER_CRITICAL(&published_lock);
+  if (score_update_pending) {
+    have = true;
+    len = pending_score_len;
+    play = score_preview_pending;
+    if (len && len <= cap)
+      memcpy(out, pending_score, len);
+    else if (len > cap)
+      len = 0;
+    score_update_pending = false;
+    score_preview_pending = false;
+  }
+  portEXIT_CRITICAL(&published_lock);
+  if (!have)
+    return false;
+  *out_len = len;
+  if (preview)
+    *preview = play && len > 0;
+  return true;
+}
 bool p_card_photo_acquire(p_card_image_t *out) {
   if (!out || !atomic_load(&loaded))
     return false;

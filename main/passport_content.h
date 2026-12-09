@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 extern const char *const p_answers[];
+extern const char *const p_answers_en[];
 extern const unsigned p_answer_count;
 #ifdef __cplusplus
 }

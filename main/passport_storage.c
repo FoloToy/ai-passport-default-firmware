@@ -32,6 +32,8 @@ bool p_storage_load(p_model_t *m,uint64_t now) {
         if(e!=ESP_OK)sizes[i]=0;
     }
     active_slot=p_save_restore(m,slots,sizes[0],slots+P_SAVE_CAP,sizes[1],now,&sequence);
+    uint8_t saved_lang=0; size_t lang_len=sizeof(saved_lang);
+    if(nvs_get_blob(handle,"lang",&saved_lang,&lang_len)==ESP_OK && lang_len==sizeof(saved_lang) && saved_lang<P_LANG_COUNT) m->lang=(p_lang_t)saved_lang;
     free(slots);
     if(present&&active_slot<0){
         ESP_LOGW("passport_save","No valid current-catalog record; using defaults");
@@ -47,6 +49,8 @@ bool p_storage_save(p_model_t *m,uint64_t now) {
     size_t size=p_save_encode(m,sequence+1,now,buf,P_SAVE_CAP);
     int target=active_slot==0?1:0;
     bool ok=false;
+    uint8_t lang_val=(uint8_t)m->lang;
+    nvs_set_blob(handle,"lang",&lang_val,sizeof(lang_val));
     if(size&&nvs_set_blob(handle,keys[target],buf,size)==ESP_OK&&nvs_commit(handle)==ESP_OK){
         size_t read_size=P_SAVE_CAP;
         if(nvs_get_blob(handle,keys[target],buf+P_SAVE_CAP,&read_size)==ESP_OK&&read_size==size&&memcmp(buf,buf+P_SAVE_CAP,size)==0){

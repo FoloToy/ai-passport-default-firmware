@@ -15,6 +15,7 @@
 #include "recovery_hold.h"
 #include "installer_handoff.h"
 #include "soc/reset_reasons.h"
+#include "soc/rtc_cntl_reg.h"
 
 // ESP-IDF 5.5.3 declares this in bootloader_flash_priv.h, which pulls in
 // application-only SPI flash headers unavailable in the bootloader build.
@@ -41,6 +42,17 @@ void bootloader_hooks_include(void)
 
 void bootloader_after_init(void)
 {
+    // Preserve display backlight (GPIO21 / U0TXD) across software-restart handoff:
+    // ESP32-C3 ROM clears GPIO20/21 hold bits and bootloader_console_init() disables
+    // U0TXD output, while SPI SCLK/MOSI (GPIO8/9) hold bits survive the CPU reset.
+    if (esp_rom_get_reset_reason(0) == RESET_REASON_CPU0_SW &&
+        gpio_ll_is_digital_io_hold(&GPIO, 8) &&
+        gpio_ll_is_digital_io_hold(&GPIO, 9)) {
+        esp_rom_gpio_pad_select_gpio(21);
+        gpio_ll_set_level(&GPIO, 21, 1);
+        gpio_ll_output_enable(&GPIO, 21);
+        SET_PERI_REG_MASK(RTC_CNTL_DIG_PAD_HOLD_REG, BIT(21));
+    }
     uint32_t pending = 0xffffffff;
     if (bootloader_flash_read(0x6b8000, &pending, sizeof(pending), true) == ESP_OK &&
         pending == PASSPORT_JOURNAL_MAGIC) {

@@ -137,4 +137,53 @@ static void run(const char *path){
     if(path)self_update_test(image.size);
     free(source);
 }
-int main(int argc,char **argv){run(argc>1?argv[1]:NULL);puts("Recovery: verified HTTP stream, flash writes, interruption, table repair, retry and identity.");}
+static void community_layouts_test(void){
+    /* Case 1: xiaozhi-ai-chatbot layout where petart crosses 0x356000..0x35a000 and data is tightly packed. */
+    uint8_t t[INSTALL_TABLE_SIZE];
+    memset(t,255,sizeof t);
+    unsigned n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x10000,0x2ce000,"factory");
+    entry(t+32*n++,1,0x40,0x2de000,0xdd000,"petart");
+    entry(t+32*n++,1,0x41,0x3bb000,0x192000,"companion");
+    entry(t+32*n++,1,0x82,0x54d000,0x20000,"imgava");
+    entry(t+32*n++,1,0x82,0x56d000,0xe6000,"assets");
+    entry(t+32*n++,1,0x42,0x653000,0x17000,"theme_cache");
+    entry(t+32*n++,1,2,0x66a000,0x4000,"cardid");
+    entry(t+32*n++,1,0x82,0x66e000,0x26000,"imgframe");
+    entry(t+32*n++,1,0x82,0x694000,0x8000,"imgstore");
+    entry(t+32*n++,1,0x82,0x69c000,0x8000,"imguser");
+    entry(t+32*n++,1,0x82,0x6a4000,0x14000,"audio");
+    entry(t+32*n++,1,2,0x6bc000,0x4000,"netcfg");
+    entry(t+32*n++,0,0x20,0x6c0000,0x140000,"recovery");
+    uint8_t *md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    install_layout_t plan;
+    assert(install_layout_build_for_app(t,0x10000,0x2cd1b0,0x56c908,&plan));
+    assert(plan.app_size>=0x2cd1b0 && plan.app_size<=INSTALL_APP_LIMIT);
+    bool saw_id=false,saw_petart=false;
+    for(unsigned i=0;i<plan.count;i++){
+        if(plan.parts[i].preserve && plan.parts[i].target==PASSPORT_ID_START)saw_id=true;
+        if(!strcmp(plan.parts[i].label,"petart")){saw_petart=true;assert(install_writable(plan.parts[i].target,plan.parts[i].size));}
+    }
+    assert(saw_id && saw_petart);
+
+    /* Case 2: Standard 8MB Xiaozhi layout (ota_0@0x20000, ota_1@0x310000, assets@0x600000+0x200000). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x4000,"nvs");
+    entry(t+32*n++,1,0,0xd000,0x2000,"otadata");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0x10,0x20000,0x2f0000,"ota_0");
+    entry(t+32*n++,0,0x11,0x310000,0x2f0000,"ota_1");
+    entry(t+32*n++,1,0x82,0x600000,0x200000,"assets");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app(t,0x20000,0x200000,0x7437d4,&plan));
+    bool saw_app=false,saw_assets=false; saw_id=false;
+    for(unsigned i=0;i<plan.count;i++){
+        if(plan.parts[i].type==0 && plan.parts[i].target==0x10000 && plan.parts[i].source==0x20000)saw_app=true;
+        if(!strcmp(plan.parts[i].label,"assets")){saw_assets=true;assert(install_writable(plan.parts[i].target,plan.parts[i].size));}
+        if(plan.parts[i].preserve && plan.parts[i].target==PASSPORT_ID_START)saw_id=true;
+    }
+    assert(saw_app && saw_assets && saw_id);
+}
+int main(int argc,char **argv){run(argc>1?argv[1]:NULL);community_layouts_test();puts("Recovery: verified HTTP stream, flash writes, interruption, table repair, retry, community layouts and identity.");}

@@ -45,6 +45,12 @@ bool p_card_binding_url(char *out, size_t cap);
 bool p_card_busy(void);
 /* True clears the activity flag; BLE traffic is input for the idle timer. */
 bool p_card_take_activity(void);
+bool p_card_take_installer_request(void);
+/* Reads persisted custom RTTTL boot music from NVS (0 if unset/default). */
+size_t p_card_load_boot_score(char *out, size_t cap);
+/* Returns true once after BLE saves or clears a boot score; *out_len is 0 on clear. */
+bool p_card_take_score_update(char *out, size_t cap, size_t *out_len,
+                              bool *preview);
 /* avatar-01..avatar-08 are immutable I8 96x156 (generation=0, no lease).
  * name="custom" acquires the selected custom RGB565 frame, generation>0.
  * Release every acquired custom avatar via p_card_photo_release(gen), exactly
