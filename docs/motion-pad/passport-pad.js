@@ -91,17 +91,34 @@
       device.addEventListener("gattserverdisconnected", this.onLost);
       if (this.state !== "reconnecting") this.setState("connecting", "正在连接 " + this.name + "…");
       try {
-        const server = await device.gatt.connect();
-        const service = await server.getPrimaryService(uuid(1));
-        const input = await service.getCharacteristic(uuid(2));
-        const output = await service.getCharacteristic(uuid(3));
-        if (gen !== this.gen) return false;
-        this.onPacket = e => { if (gen === this.gen) this.packet(e.target.value); };
-        input.addEventListener("characteristicvaluechanged", this.onPacket);
-        await input.startNotifications();
-        if (gen !== this.gen) return false;
-        this.input = input; this.out = output;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const server = await device.gatt.connect();
+            const service = await server.getPrimaryService(uuid(1));
+            const input = await service.getCharacteristic(uuid(2));
+            const output = await service.getCharacteristic(uuid(3));
+            if (gen !== this.gen) return false;
+            if (this.input && this.input !== input && this.onPacket) this.input.removeEventListener("characteristicvaluechanged", this.onPacket);
+            this.onPacket = e => { if (gen === this.gen) this.packet(e.target.value); };
+            input.addEventListener("characteristicvaluechanged", this.onPacket);
+            await input.startNotifications();
+            if (gen !== this.gen) return false;
+            this.input = input; this.out = output;
+            break;
+          } catch (e) {
+            if (gen !== this.gen) return false;
+            const pairing = e?.name === "SecurityError" || /pair|auth|encrypt|access denied|insufficient/i.test(String(e?.message || ""));
+            if (attempt === 0 && !pairing) {
+              if (typeof console !== "undefined") console.warn("[PassportPad] BLE setup attempt 1 failed, retrying:", e);
+              await new Promise(r => setTimeout(r, 250));
+              if (gen !== this.gen) return false;
+              continue;
+            }
+            throw e;
+          }
+        }
       } catch (e) {
+        if (typeof console !== "undefined") console.error("[PassportPad] BLE link failed:", e);
         if (gen === this.gen) this.lost("连接失败，请确认手柄停在「体感手柄」页");
         return false;
       }
