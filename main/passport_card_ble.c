@@ -123,7 +123,6 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
     if (pad_profile) return p_pad_gatt_repair(event->repeat_pairing.conn_handle);
     break;
   case BLE_GAP_EVENT_ENC_CHANGE:
-    if (pad_profile && event->enc_change.status) (void)ble_gap_terminate(event->enc_change.conn_handle,BLE_ERR_REM_USER_CONN_TERM);
     break;
   case BLE_GAP_EVENT_ADV_COMPLETE:
     advertise();
