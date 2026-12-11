@@ -13,11 +13,12 @@
 #define INSTALL_APP_LIMIT (INSTALL_DATA_END-0x10000u)
 
 typedef struct {
-    uint32_t source, target, size;
+    uint32_t source, target, size, flags;
     uint8_t type, subtype;
     char label[17];
     bool preserve;
-    bool copy; /* OTA selection records are always reset to the factory app. */
+    bool copy; /* OTA selection records and 100%-empty partitions are erased, not copied. */
+    bool empty; /* true when source partition has zero non-0xFF bytes in the package. */
 } install_part_t;
 typedef struct {
     install_part_t parts[INSTALL_MAX_PARTS];
@@ -29,6 +30,7 @@ typedef struct {
 /* Input MD5 must be checked by the caller. Output MD5 is filled by the caller. */
 bool install_layout_build(const uint8_t *table, install_layout_t *plan);
 bool install_layout_build_for_app(const uint8_t *table, uint32_t app_offset, uint32_t app_bytes, uint32_t total_size, install_layout_t *plan);
+bool install_layout_build_for_app_ex(const uint8_t *table, uint32_t app_offset, uint32_t app_bytes, uint32_t total_size, uint32_t non_ff_mask, bool has_non_ff_mask, install_layout_t *plan);
 
 bool install_writable(uint32_t at,uint32_t size);
 bool install_writable_vaulted(uint32_t at,uint32_t size);

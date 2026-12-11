@@ -38,6 +38,7 @@ static char s_device_name[13];
 #define INFO_FLAG_PROTECTED        0x04
 #define INFO_FLAG_VERIFIED         0x08
 #define INFO_FLAG_ID_VAULT         0x10
+#define INFO_FLAG_RELOCATOR_V2     0x20
 
 #define APP_OFFSET             0x10000
 #define NETCFG_OFFSET          0x6BC000
@@ -371,7 +372,8 @@ static int info_access(uint16_t conn_handle, uint16_t attr_handle,
                  INFO_FLAG_IDENTITY_OK |
                  (s_layout_valid ? INFO_FLAG_LAYOUT_OK : 0) |
                  INFO_FLAG_VERIFIED |
-                 INFO_FLAG_ID_VAULT,
+                 INFO_FLAG_ID_VAULT |
+                 INFO_FLAG_RELOCATOR_V2,
         .recovery_version = RECOVERY_VERSION,
         .flash_size = s_flash_size,
         .netcfg_offset = NETCFG_OFFSET,

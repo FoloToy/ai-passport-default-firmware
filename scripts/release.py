@@ -126,7 +126,7 @@ def collect_notices(root,description):
     files['NOTICES/README.md']=('''# 许可与素材来源
 
 本包保留项目、实际构建组件和字体的许可证原文。
-LXGW WenKai 衍生字体 Passport Text 使用 OFL 1.1。
+Source Han Sans SC (思源黑体) 衍生字体 Passport Sans 使用 OFL 1.1。
 字体衍生名称与逐字形覆盖信息见 manifest.json；原始字体许可见对应 OFL 文件。
 插画使用内置图像生成工具制作，并沿用用户指定宠物项目的角色；来源见 artwork 和 launcher_artwork。
 FoloToy 品牌开机音乐沿用用户指定小智 .14 版本，统一开机动画已与指定仓库的固定提交逐字节核对；来源与哈希见包内来源说明。
@@ -260,7 +260,7 @@ def build_release(project_root=ROOT,build_dir=None,output_dir=None,version=VERSI
             'audio':json.loads((root/'assets/audio/manifest.json').read_text()) if (root/'assets/audio/manifest.json').is_file() else None,
             'boot_audio':json.loads((root/'assets/source/audio/boot/provenance.json').read_text()) if (root/'assets/source/audio/boot/provenance.json').is_file() else None,
             'boot':{'cold_boot_only':True,'first_frame_starts_clock':True,'duration_ms':3300,'wordmark_entry_ms':2600,'reference_commit':'057bc9cf76e492e2f481a1b32738d8f70ee49c8d','theme_independent':True,'background':'#000000','wordmark_color':'#f2006f','runtime_wordmark':'144x31 A4 mask in main/passport_boot_art.inc','any_key_skips_after_tutorial':True,'default_volume_percent':95,'saved_volume_and_mute':True},
-            'controller':{'supported_games':['潮汐羽球','海湾竞速'],'race_modes':['single-axis','dual-axis'],'race_reference_commit':'d2570cc2c518990e68f2c8703a4e9c5ffdce40ff','version':1,'requires_motion':True,'transport':'encrypted BLE GATT','service_uuid':'97c10001-46f9-4b71-b6df-0c6cde4117a0','slots':[1,2],'upstream_commit':'1f9717a6e2e683e86a041968e39532b4c34e4bcd'},
+            'controller':{'supported_games':['潮汐羽球','海湾竞速'],'race_modes':['single-axis','dual-axis'],'race_reference_commit':'d2570cc2c518990e68f2c8703a4e9c5ffdce40ff','version':1,'requires_motion':True,'transport':'BLE GATT','service_uuid':'97c10001-46f9-4b71-b6df-0c6cde4117a0','slots':[1,2],'upstream_commit':'1f9717a6e2e683e86a041968e39532b4c34e4bcd'},
             'wifi_self_update':{'community_project_id':2270,'requires_recovery':'4.0-default.4','manual_install_confirmation':True,'write_target':'factory app only','sha256':True},
             'device_flashing_performed':False,'hardware_acceptance':'待真实设备验收',
             'hardware_acceptance_pending':['小程序真实手机改名与头像/照片同步','真实摇签与提起阈值','开机动画与音乐同步','潮汐羽球实机蓝牙配对、双手柄比分、挥拍延迟及断线重连','海湾竞速真实蓝牙配对与转向、加减速','手机热点配网、真机 Wi-Fi 更新和断电恢复','双机对讲、口令同步和动作对决','RSSI远中近','深睡电流和GPIO0唤醒','按键手感','电池与背光','扬声器响度','并发堆余量','长时间运行与看门狗'],

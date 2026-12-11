@@ -14,7 +14,7 @@ def main():
     def sheet(name,items,cols):
         rows=(len(items)+cols-1)//cols
         im=Image.new('RGB',(cols*258+16,rows*374+10),'#070b17');d=ImageDraw.Draw(im)
-        font=ImageFont.truetype(str(ROOT/'assets/fonts/LXGWWenKai-Medium.ttf'),20)
+        font=ImageFont.truetype(str(ROOT/'assets/fonts/SourceHanSansSC-Medium.otf'),20)
         for i,(n,label) in enumerate(items):
             x=16+(i%cols)*258;y=8+(i//cols)*374
             d.text((x+2,y),label,font=font,fill='#a8cedd')

@@ -1,7 +1,7 @@
 {
-  "source": "LXGW WenKai Medium v1.522",
-  "derivative_family": "Passport Text",
-  "source_sha256": "d4bdeb38a39151d74d084cba5090f8cb7d20bf83eedb78c35939ae70b9f4e3f6",
+  "source": "Source Han Sans SC Medium v2.005",
+  "derivative_family": "Passport Sans",
+  "source_sha256": "748f858982da324885fb04188f01f77ca12f30565f645acb49121ff2528a6e69",
   "policy": "Fixed UI native20/24px4bpp; answer-only native32px4bpp; helper16px4bpp; dynamic GB2312 native20px fallback.",
   "dynamic_character_set": "GB2312,7445 characters; no assumption that uploaded names match built-in examples.",
   "unsupported_dynamic_characters": "Original data retained; UI may use native20px □ marker. No tiny fallback.",
@@ -11,7 +11,7 @@
     "main/hr_core.h": "4ce11e288c41ea46bb43124f6043197edd9bf303c3892a9cadb1b5882147cadc",
     "main/hr_identity.c": "1455e85ec4adfe8a0cfcda2da3e9517602976b7e465382de8a45d3653fb3a31e",
     "main/hr_identity.h": "26e480dcdeeeff3948d6839bc3284d1747a6ffcfa63cb531fed12766ca5c0d69",
-    "main/main.c": "47adca92125102a5bf57725c7690e4502b577646a916d6123564c04ad147f61a",
+    "main/main.c": "6cab13750c0ac77555eef3dbabc153195997305d0becf91535dd8499d80588ab",
     "main/passport_answers.c": "20845272000b33fcc2fe6fafc741b420cc8bc781c85456c65c56ca7306d2be90",
     "main/passport_answers.h": "279dd4e064e0cb445b13df0e1a7404aaf3090f8e1a0d3fac6a7a3371d678b65a",
     "main/passport_art.h": "f389d1cf08c2a0182f1147fb82c1f9184c9777a0b62ca3471d1816acce3ca966",
@@ -47,12 +47,12 @@
     "main/passport_duel.c": "b03b26a8b240fff428401fcaf8bbf1e80c60d25abd501ffad88c9aae06773ceb",
     "main/passport_duel.h": "c0284a99605dc0c45e6441fb8d73c9343cc6fba6ed8e6d188a77cdd1f9af39d0",
     "main/passport_fonts.h": "43e08c828f54477ba6eaed9a90959176964a7fcfde62e70f73f6fc70209af582",
-    "main/passport_imu.c": "3bfacf0c2b1b45a7a78fb6d1c48d040e49cdf17d204f3e447483041bdfc79d42",
+    "main/passport_imu.c": "b129b6f1b010ed9d715eb11d34914e09d43d89e4baab4bd92a35e2cc32a0cb78",
     "main/passport_imu.h": "bac3e34cbe9ff8da32e6b8348ca968c3280ad3a842ec7b67892430f40dc0556d",
     "main/passport_installer.c": "a8c8fa11097868a6dd4edf81255304c29b6657652206baaabc81be3485735f75",
     "main/passport_installer.h": "0e8aed7e9efff8862a880baf8a4a5680614c3e5362c8140a9d0155bd6cdc1a52",
-    "main/passport_maze.c": "b9888d59ab2004e7bb339b8d39296b071b249179979e5bcd33c983b1f0ccd79c",
-    "main/passport_maze.h": "9fce4d83b9fc9171c2119fa1e4c8d6ec8666fa2000404e74059c5cbe3281680d",
+    "main/passport_maze.c": "1b103e595c0cfb75bec150fa47737c2ea9829acd0b79491c2bd97d1c266f93fb",
+    "main/passport_maze.h": "d5515e3851b851fab80893706182239d0b9a24cf401684f851a109959ddc8b10",
     "main/passport_minicode.c": "769416f9839b788d01b5679b4ec3c7ff046ab59aa07ac7dfd5bfff9c25f34761",
     "main/passport_minicode.h": "2d45702a072d8f8d3bbfcd60c028376063e023d0a87f26b621c72c9e5ac0f9f2",
     "main/passport_model.c": "8731fe2429c8409c3d0af809563364d36b380eb08ca53ec12f7ce71363c0ad1b",
@@ -62,7 +62,7 @@
     "main/passport_motion_art.h": "9ae36840f626842572d6c110fa22b90b06ed2d84aff5acd0f318cc99684be09c",
     "main/passport_pad.c": "075a9e7defed5ab8fadda479e282a20cae7bdf455ada44aa973e0c229dcae504",
     "main/passport_pad.h": "b5e2555437d7b6fec31f2a7abf7dbfd06e8649063c9191478815744f9d4e20a2",
-    "main/passport_pad_ble.c": "c955d4ca9be88077d56c9ae3ddfaffaf4463ca0af1a366c7a052409eff8dccb5",
+    "main/passport_pad_ble.c": "84dffb38b9ec79e20445d9128e8a859f22836946eef67f3e47fd95f656d5c43d",
     "main/passport_pad_ble.h": "79477962da046610a4c9c840504c9f40b7104290e5a623d3ddd03b260cb8db11",
     "main/passport_pad_gatt.h": "08fbc49a476f86651040c8753a8127f13e7ed4fbecd23f4a7ea6a9b02e344e7f",
     "main/passport_pad_zh.c": "ac5a85f3053eb01133d15d0f757a6c53a389d1cd6bfeed6af82bc3407d44b1a0",
@@ -75,10 +75,10 @@
     "main/passport_rtttl.h": "7588724ab9f23e2652fe6ae23833b544cc4cca2a503965c00d9245fc6b870c55",
     "main/passport_runtime.c": "a17f9627ef01d200d32e60a779382f4cfce98c912db2778302f85cb118123af9",
     "main/passport_runtime.h": "3a3b8a921f88244024c6fd0e20ea021f5adac75aa4bcd8cabde0831ed7676607",
-    "main/passport_storage.c": "6a98250ceabda0c30a1f98f034aabb30344a9b3430d4b773b648949f89e4d319",
-    "main/passport_storage.h": "63f4107c59a7fe01dd824ceea6423e852504b20d4b8dd6efbfee96d2a8a860d5",
+    "main/passport_storage.c": "80134ad452f1152a7edc2c92345464f133a3133ac15c1e7a28679a1f7c0b6bf9",
+    "main/passport_storage.h": "291e85fdd26653671476fb6ba5f164b208d45bfa1aa60addff12b30c4f6f48cb",
     "main/passport_theme_art.h": "52f424c1376406b730e241f0d18061d36103875fa11990ba474cf541f7685144",
-    "main/passport_ui.c": "798d0244b6085f3ea82474f309cc047f102ebed62b29176640260f666a4e91d1",
+    "main/passport_ui.c": "7437f3b4b76f4c73ec74536dac8633cc14d7d8b8eaf5c9fb2ce990af4bc24823",
     "main/passport_ui.h": "cae18728cc7440451e96d5fe7e7b889837fd624724916135a1023f378212944d"
   },
   "fonts": {
@@ -450,6 +450,7 @@
         28286,
         28378,
         28422,
+        28789,
         28857,
         28860,
         29031,
@@ -611,8 +612,8 @@
         65292,
         65306
       ],
-      "glyphs": 523,
-      "sha256": "8dcbe3bdec744416e96f275f5fa9833ec22c112f8c6f896c355a45787d884eb9"
+      "glyphs": 524,
+      "sha256": "4c5a7cbc97d3a50ce6f40174c6ff47b093433e9f1d8b10fe719ac675572f2207"
     },
     "card_20": {
       "native_px": 20,
@@ -3940,7 +3941,6 @@
         28780,
         28781,
         28784,
-        28789,
         28790,
         28792,
         28796,
@@ -7346,8 +7346,8 @@
         65509,
         150141
       ],
-      "glyphs": 6726,
-      "sha256": "612e4b70aa3e11c5ab80f01a5357ac594cca7e067f8402b1003512bbf2db893d"
+      "glyphs": 6725,
+      "sha256": "c5ac6d41ae1ec0ef4c6eae5d04c26e32fd463193f8d5c7513a9781fd55127cc1"
     },
     "20": {
       "native_px": 20,
@@ -7963,6 +7963,7 @@
         28422,
         28779,
         28783,
+        28789,
         28857,
         28860,
         28909,
@@ -8300,8 +8301,8 @@
         65306,
         65311
       ],
-      "glyphs": 944,
-      "sha256": "6540436ce3f2df2d11d40d8a23df99c3b2338af6f7b1b110dcb2a75325c84dc2"
+      "glyphs": 945,
+      "sha256": "725d76b1eef9884644d332fb8e2d4f56ae0918c68cb3e4929d099a1b238c0c17"
     },
     "24": {
       "native_px": 24,
@@ -8671,6 +8672,7 @@
         28286,
         28378,
         28422,
+        28789,
         28857,
         28860,
         29031,
@@ -8832,8 +8834,8 @@
         65292,
         65306
       ],
-      "glyphs": 523,
-      "sha256": "d6c3f7dfde10afcc9c4477c16caeec0e4ed872a29a8fae4169d90da1b4c94b8e"
+      "glyphs": 524,
+      "sha256": "1b04762ad17aeef00893d426681ec7cb5338e035a8a832b9c9011ed49f0a930e"
     },
     "32": {
       "native_px": 32,
@@ -9386,7 +9388,7 @@
         40657
       ],
       "glyphs": 544,
-      "sha256": "fee34ae5aa5df3121e91e9769dd4cbb6e9a0b079e1e7f114947baf620efa194c"
+      "sha256": "a764c00ce6e9a3c5e8e3d8bacff1e5b5b5e6d6ee9e0c5333e1195f0a287b24bf"
     },
     "40": {
       "native_px": 40,
@@ -9397,7 +9399,7 @@
         63
       ],
       "glyphs": 2,
-      "sha256": "a3416cc194639c8cbd94c74880d29e633a2bdc711c7250257c417a2bae481d83"
+      "sha256": "c2c762fd920e12c4d2db842716cd05d50d36a1360abc4529667e9cb1fc1b863e"
     },
     "64": {
       "native_px": 64,
@@ -9418,7 +9420,7 @@
         58
       ],
       "glyphs": 12,
-      "sha256": "5737408baa8378643bfa8cba3aed360675faae817ecf9cff352ecd51d7d7a89c"
+      "sha256": "d3df0e6cd7e551bca847e819cad1ac4b15168b1fe5a2f14d7b113c920676c017"
     }
   }
 }

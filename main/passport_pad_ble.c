@@ -42,8 +42,8 @@ static int access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctx
 }
 static const struct ble_gatt_chr_def chars[] = {
     {.uuid=&input.u, .access_cb=access, .val_handle=&input_handle,
-     .flags=BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC},
-    {.uuid=&output.u, .access_cb=access, .flags=BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC},
+     .flags=BLE_GATT_CHR_F_NOTIFY},
+    {.uuid=&output.u, .access_cb=access, .flags=BLE_GATT_CHR_F_WRITE},
     {0}
 };
 static const struct ble_gatt_svc_def services[] = {
@@ -51,11 +51,13 @@ static const struct ble_gatt_svc_def services[] = {
 };
 const struct ble_gatt_svc_def *p_pad_gatt_services(void) { return services; }
 void p_pad_gatt_security(void) {
+    /* Unencrypted Web Bluetooth GATT: Windows Chromium/Edge rejects CCCD
+     * writes before its asynchronous system pairing toast completes. */
     ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
-    ble_hs_cfg.sm_bonding = 1;
-    ble_hs_cfg.sm_sc = 1;
-    ble_hs_cfg.sm_our_key_dist = ble_hs_cfg.sm_their_key_dist =
-        BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_bonding = 0;
+    ble_hs_cfg.sm_sc = 0;
+    ble_hs_cfg.sm_our_key_dist = 0;
+    ble_hs_cfg.sm_their_key_dist = 0;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     ble_store_config_init();
 }
@@ -83,9 +85,6 @@ void p_pad_gatt_open(uint16_t conn) {
     portENTER_CRITICAL(&lock);
     connection=conn; generation++; subscribed=false; session=(p_pad_session_t){0};
     portEXIT_CRITICAL(&lock);
-    (void)ble_gap_security_initiate(conn);
-    struct ble_gap_upd_params params = {.itvl_min=6, .itvl_max=12, .latency=0, .supervision_timeout=400};
-    (void)ble_gap_update_params(conn,&params);
 }
 int p_pad_gatt_repair(uint16_t conn) {
     struct ble_gap_conn_desc desc;
@@ -94,12 +93,18 @@ int p_pad_gatt_repair(uint16_t conn) {
     return BLE_GAP_REPEAT_PAIRING_IGNORE;
 }
 void p_pad_gatt_subscribe(uint16_t conn, uint16_t handle, bool notify) {
+    bool just_subscribed = false;
     portENTER_CRITICAL(&lock);
     if (conn == connection && handle == input_handle) {
+        just_subscribed = notify && !subscribed;
         subscribed=notify;
         if (!notify){session=(p_pad_session_t){0};generation++;}
     }
     portEXIT_CRITICAL(&lock);
+    if (just_subscribed) {
+        struct ble_gap_upd_params params = {.itvl_min=6, .itvl_max=12, .latency=0, .supervision_timeout=400};
+        (void)ble_gap_update_params(conn,&params);
+    }
 }
 void p_pad_gatt_close(void) {
     portENTER_CRITICAL(&lock);

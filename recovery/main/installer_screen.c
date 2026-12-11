@@ -255,12 +255,12 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
     if(s->updating){update_band(&b,s,p);return;}
     if(!locked(s->status) && s->can_exit){
         bool back=s->show_app_code || s->focus==0 || !app_code_available(s);
-        rect(&b,12,5,54,25,back?p.accent:p.surface);
-        label(&b,19,5,"Back",back?p.action:p.ink);
+        rect(&b,16,8,54,25,back?p.accent:p.surface);
+        label(&b,23,8,"Back",back?p.action:p.ink);
     }
     char id[28];snprintf(id,sizeof id,"ID %s",s->suffix);
-    label(&b,132,6,id,p.ink);
-    rect(&b,12,32,216,1,p.line);
+    label(&b,128,8,id,p.ink);
+    rect(&b,16,36,208,1,p.line);
     if(s->status==I_UNAVAILABLE){
         label(&b,-1,118,"Installer missing",p.accent);
         label(&b,-1,166,"Flash full firmware",p.ink);
@@ -269,7 +269,7 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
     if(!locked(s->status)){
         if(!s->phone_connected){
             /* Mini program and App share this one screen: same code, same pairing. */
-            label(&b,-1,36,"Overwrites current play",p.accent);
+            label(&b,-1,40,"Overwrites current play",p.accent);
             app_code(&b,s->app_code,p);
             label(&b,-1,247,"Scan QR in App",p.ink);
             char connect[64];snprintf(connect,sizeof connect,"Or pick ID %s",s->suffix);

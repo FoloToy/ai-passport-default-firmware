@@ -114,8 +114,12 @@ int main(int argc,char **argv){
    m.page=P_MAZE;m.sensor=P_SENSOR_READY;p_maze_start_level(&m.maze,0,0);
    snprintf(name,sizeof name,"theme-%u-maze-play",theme);CAP(name,100);
    m.maze.paused=true;m.focus=0;snprintf(name,sizeof name,"theme-%u-maze-pause",theme);CAP(name,100);
-   m.maze.paused=false;m.maze.cleared=true;m.maze.new_best=true;m.focus=0;
+   m.maze.paused=false;m.maze.cleared=true;m.maze.new_best=true;m.maze.onboarding=true;m.focus=1;
+   snprintf(name,sizeof name,"theme-%u-maze-clear-onboard",theme);CAP(name,100);
+   assert(has_text(scene,"下一关")&&has_text(scene,"查看教程")&&!has_text(scene,"返回首页"));
+   m.maze.onboarding=false;m.focus=0;
    snprintf(name,sizeof name,"theme-%u-maze-clear",theme);CAP(name,100);
+   assert(has_text(scene,"下一关")&&has_text(scene,"返回首页")&&!has_text(scene,"查看教程"));
    p_maze_reset_all(&m.maze);m.page=P_HOME;m.focus=3;
    snprintf(name,sizeof name,"theme-%u-home-maze",theme);CAP(name,0);
    assert(has_text(scene,"重力迷宫")&&!has_text(scene,"新手教程"));
@@ -156,6 +160,12 @@ int main(int argc,char **argv){
   m.page=P_CARD;CAP("en-card",0);
   m.page=P_TIMER;CAP("en-timer",0);
   m.page=P_TUTORIAL;CAP("en-tutorial",0);
+  m.page=P_MAZE;m.sensor=P_SENSOR_READY;p_maze_start_level(&m.maze,0,0);
+  m.maze.cleared=true;m.maze.new_best=true;m.maze.onboarding=true;m.focus=1;CAP("en-maze-clear-onboard",100);
+  {lv_obj_t *s=lv_obj_get_child(lv_screen_active(),0);assert(has_text(s,"Next Level")&&has_text(s,"View Guide")&&!has_text(s,"Home"));}
+  m.maze.onboarding=false;m.focus=0;CAP("en-maze-clear",100);
+  {lv_obj_t *s=lv_obj_get_child(lv_screen_active(),0);assert(has_text(s,"Next Level")&&has_text(s,"Home")&&!has_text(s,"View Guide"));}
+  p_maze_reset_all(&m.maze);
   m.page=P_PAD_PLAY;m.sensor=P_SENSOR_READY;strcpy(m.pad.name,"Passport-1234");m.pad.advertising=true;CAP("en-pad",0);
   m.page=P_MORE;m.focus=0;CAP("en-more",0);
   m.page=P_INSTALLER;m.installer_confirmed=false;CAP("en-installer-qr",0);
@@ -230,22 +240,22 @@ int main(int argc,char **argv){
  for(unsigned i=0;i<sizeof levels/sizeof *levels;i++){
   int v=levels[i];p_ui_render(&m,v,false,0,true);lv_refr_now(d);assert(p_ui_audit());
   char expected[8];snprintf(expected,sizeof expected,"%d%%",v);assert(!has_text(scene,expected)&&!has_text(scene,"--"));
-  assert(pixel_at(225,16)[1]>220&&pixel_at(225,10)[1]<80&&pixel_at(191,16)[1]>220);
+  assert(pixel_at(219,17)[1]>220&&pixel_at(219,11)[1]<80&&pixel_at(185,17)[1]>220);
   /* Four green cells by quarters; 20% or less leaves one red cell, even at 0%. */
   if(v>=0){
    int lit=v<=20?1:(v+24)/25;
-   for(int b=0;b<4;b++){const unsigned char *p=pixel_at(196+7*b,16);assert((p[0]>170)==(b<lit));}
-   assert((pixel_at(196,16)[1]<100)==(v<=20));
+   for(int b=0;b<4;b++){const unsigned char *p=pixel_at(190+7*b,17);assert((p[0]>170)==(b<lit));}
+   assert((pixel_at(190,17)[1]<100)==(v<=20));
   }
   /* An unknown level is an empty outline: no dash and no lit cell. */
-  else for(int x=194;x<219;x++)assert(pixel_at(x,16)[1]<80);
+  else for(int x=188;x<213;x++)assert(pixel_at(x,17)[1]<80);
  }
  /* Charging shows a bolt instead of level cells; the level is never a number. */
  p_ui_render(&m,50,true,0,false);lv_refr_now(d);assert(p_ui_audit()&&!has_text(scene,"50%"));save_pixels(argv[1],"01b-home-charging");
- {unsigned lit=0;for(int y=11;y<22;y++)for(int x=194;x<219;x++)lit+=pixel_at(x,y)[1]>200;assert(lit>12&&lit<120);}
- assert(pixel_at(196,16)[1]<80&&pixel_at(217,13)[1]<80);
+ {unsigned lit=0;for(int y=12;y<23;y++)for(int x=188;x<213;x++)lit+=pixel_at(x,y)[1]>200;assert(lit>12&&lit<120);}
+ assert(pixel_at(190,17)[1]<80&&pixel_at(211,14)[1]<80);
  p_ui_render(&m,-1,true,0,false);lv_refr_now(d);assert(p_ui_audit()&&!has_text(scene,"--"));
- p_ui_render(&m,50,false,0,false);lv_refr_now(d);assert(pixel_at(196,16)[0]>170);
+ p_ui_render(&m,50,false,0,false);lv_refr_now(d);assert(pixel_at(190,17)[0]>170);
  p_ui_render(&m,15,false,0,false);lv_refr_now(d);save_pixels(argv[1],"01c-home-low-battery");
  m.page=P_TUTORIAL;CAP("15-tutorial",0);assert(has_text(scene,"新手教程")&&has_text(scene,"扫一扫看教程"));
  m.page=P_INSTALLER;m.installer_confirmed=false;m.focus=0;CAP("40-install-confirm",0);

@@ -8,7 +8,7 @@
 struct ble_hs_cfg ble_hs_cfg;
 static bool pad_test;
 static uint8_t last_packet[PAD_MOTION_BYTES];
-static int encrypted,stored,scan_name;
+static int encrypted,stored,scan_name,param_updates;
 static int live, host_running, init_calls, stop_calls, deinit_calls, fail_init,
     fail_stop, fail_deinit, fail_task;
 static unsigned connects, disconnects, received, packets;
@@ -158,7 +158,7 @@ int ble_gap_adv_rsp_set_fields(const struct ble_hs_adv_fields *f){
  assert(f->name_is_complete && f->name_len==13 && !memcmp(f->name,"Passport-A12B",13));scan_name++;return 0;
 }
 int ble_gap_security_initiate(uint16_t conn){assert(conn==7);encrypted++;return 0;}
-int ble_gap_update_params(uint16_t conn,const struct ble_gap_upd_params *p){assert(conn==7&&p->itvl_min==6&&p->itvl_max==12);return 0;}
+int ble_gap_update_params(uint16_t conn,const struct ble_gap_upd_params *p){assert(conn==7&&p->itvl_min==6&&p->itvl_max==12);param_updates++;return 0;}
 int ble_gap_conn_find(uint16_t c,struct ble_gap_conn_desc *d){(void)c;d->peer_id_addr=15;return 0;}
 int ble_store_util_delete_peer(const int *a){return *a!=15;}
 int ble_store_util_status_rr(void *e,void *a){(void)e;(void)a;return 0;}
@@ -194,14 +194,16 @@ static int pad_write(uint16_t conn,const uint8_t *bytes,size_t n){
  return table[0].characteristics[1].access_cb(conn,0,&c,NULL);
 }
 static void pad_transport(void){
- pad_test=true;assert(p_pad_ble_start());assert(stored&&scan_name&&ble_hs_cfg.sm_sc&&ble_hs_cfg.sm_bonding);
- assert(table[0].characteristics[0].flags & BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC);
- assert(table[0].characteristics[1].flags & BLE_GATT_CHR_F_WRITE_ENC);
+ pad_test=true;assert(p_pad_ble_start());assert(stored&&scan_name&&!ble_hs_cfg.sm_sc&&!ble_hs_cfg.sm_bonding);
+ assert(!(table[0].characteristics[0].flags & BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC));
+ assert(!(table[0].characteristics[1].flags & BLE_GATT_CHR_F_WRITE_ENC));
+ assert(table[0].characteristics[0].flags & BLE_GATT_CHR_F_NOTIFY);
+ assert(table[0].characteristics[1].flags & BLE_GATT_CHR_F_WRITE);
  assert(((const ble_uuid128_t*)table[0].characteristics[1].uuid)->value[12]==3);
- connect();assert(encrypted);uint8_t claim[]={1,1,2};
+ connect();assert(!encrypted && !param_updates);uint8_t claim[]={1,1,2};
  assert(pad_write(7,claim,3)!=0);
  struct ble_gap_event e={.type=BLE_GAP_EVENT_SUBSCRIBE,.subscribe={.conn_handle=7,.attr_handle=42,.cur_notify=1}};
- gap(&e,NULL);assert(pad_write(6,claim,3)!=0);assert(pad_write(7,claim,3)==0);
+ gap(&e,NULL);assert(param_updates==1);assert(pad_write(6,claim,3)!=0);assert(pad_write(7,claim,3)==0);
  p_pad_view_t v={0};p_pad_ble_poll(200,true,true,&v);
  assert(v.slot==2&&v.linked&&v.advertising&&!v.has_screen&&!strcmp(v.name,"Passport-A12B"));
  const uint8_t caps=PAD_CAP_RACE|PAD_CAP_AXES|PAD_CAP_WIDGETS|PAD_CAP_MOTION;

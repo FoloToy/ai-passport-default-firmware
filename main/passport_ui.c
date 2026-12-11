@@ -134,6 +134,12 @@ static void cut_frame(int x,int y,int w,int h,uint32_t color,int width) {
     const lv_point_precise_t p[]={{7,0},{w-8,0},{w-1,7},{w-1,h-8},{w-8,h-1},{7,h-1},{0,h-8},{0,7},{7,0}};
     stroke(x,y,p,9,color,width);
 }
+static void outer_frame(void) {
+    lv_obj_t *o=box(4,4,232,312,BG,30);
+    lv_obj_set_style_bg_opa(o,LV_OPA_TRANSP,0);
+    lv_obj_set_style_border_color(o,lv_color_hex(CYAN),0);
+    lv_obj_set_style_border_width(o,1,0);
+}
 static void slashes(int x,int y,uint32_t color) {
     if(simple_theme())return;
     for(int i=0;i<3;i++){
@@ -141,8 +147,8 @@ static void slashes(int x,int y,uint32_t color) {
     }
 }
 static void footer(const char *s) {
-    text(12,295,216,s,&p_font_16,MUTED,LV_TEXT_ALIGN_CENTER);
-    if(!simple_theme()){box(8,302,2,6,LIME,0);box(230,302,2,6,LIME,0);}
+    text(12,294,216,s,&p_font_16,MUTED,LV_TEXT_ALIGN_CENTER);
+    if(!simple_theme()){box(14,300,2,6,LIME,0);box(224,300,2,6,LIME,0);}
 }
 static void panel(int x,int y,int w,int h,bool selected) {
     if(simple_theme()){
@@ -168,36 +174,34 @@ static void panel(int x,int y,int w,int h,bool selected) {
  * Before the first reading only the empty outline is shown, never a dash. */
 static void battery_status(int value) {
     bool valid=value>=0&&value<=100;
-    lv_obj_t *body=box(190,9,33,15,BG,0);
+    lv_obj_t *body=box(184,10,33,15,BG,0);
     lv_obj_set_style_radius(body,2,0);
     lv_obj_set_style_border_width(body,2,0);
     lv_obj_set_style_border_color(body,lv_color_hex(INK),0);
     lv_obj_set_style_border_opa(body,LV_OPA_COVER,0);
-    box(223,13,4,7,INK,0);
+    box(217,14,4,7,INK,0);
     uint32_t charge=simple_theme()?(ui_theme==P_THEME_PINK?0x2f9b57:0xa4ef57):LIME;
     if(last_charging){
         const lv_point_precise_t bolt[]={{9,0},{2,6},{9,6},{2,12}};
-        stroke(201,10,bolt,4,charge,3);return;
+        stroke(195,11,bolt,4,charge,3);return;
     }
     if(!valid)return;
     bool low=value<=20;
     int lit=low?1:(value+24)/25;
     uint32_t full=simple_theme()?0xa4ef57:LIME;
-    for(int i=0;i<4;i++) box(194+i*7,13,5,7,i<lit?(low?0xff3b30:full):LINE,0);
+    for(int i=0;i<4;i++) box(188+i*7,14,5,7,i<lit?(low?0xff3b30:full):LINE,0);
 }
 static void header(const char *title,int battery) {
     if(simple_theme()){
-        text(14,7,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:0x9de1ad,LV_TEXT_ALIGN_LEFT);
-        battery_status(battery);box(14,30,212,1,LINE,0);
+        text(22,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:0x9de1ad,LV_TEXT_ALIGN_LEFT);
+        battery_status(battery);box(14,31,212,1,LINE,0);
         text(17,37,206,title,&p_font_24,INK,LV_TEXT_ALIGN_CENTER);return;
     }
-    cut_frame(4,4,232,313,CYAN,1);
-    const lv_point_precise_t top[]={{0,7},{7,0},{20,0}};stroke(4,4,top,3,CYAN,2);
+    outer_frame();
     const lv_point_precise_t rail[]={{7,0},{7,34},{0,41}};stroke(228,237,rail,3,PINK,2);
-    const lv_point_precise_t base[]={{0,0},{35,0},{40,5},{65,5}};stroke(144,311,base,4,PINK,2);
-    text(19,6,154,"AI PASSPORT",&p_font_16,CYAN,LV_TEXT_ALIGN_LEFT);
+    text(24,8,146,"AI PASSPORT",&p_font_16,CYAN,LV_TEXT_ALIGN_LEFT);
     battery_status(battery);
-    const lv_point_precise_t divider[]={{0,3},{8,3},{12,0},{216,0},{224,5}};stroke(8,27,divider,5,CYAN,1);
+    const lv_point_precise_t divider[]={{0,3},{8,3},{12,0},{216,0},{224,5}};stroke(8,28,divider,5,CYAN,1);
     const lv_font_t *title_font=&p_font_24;
     text(17,36,206,title,title_font,INK,LV_TEXT_ALIGN_CENTER);
     if(strlen(title)<=12){slashes(15,47,PINK);slashes(211,47,PINK);}
@@ -223,8 +227,8 @@ static void button_at(int x,int y,int w,int h,bool selected,const char *label,bo
 static void row(unsigned i,unsigned focus,int y,int h,const char *label){button_at(17,y,206,h,i==focus,label,false);}
 static void nav_hint(const p_model_t *m){footer(TR(m,"上中切换 · 下键确认","UP/MID · OK"));}
 static void compact_header(const p_model_t *m,const char *title,bool back,bool linked) {
-    if(!simple_theme())cut_frame(4,4,232,313,CYAN,1);
-    text(18,7,160,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
+    if(!simple_theme())outer_frame();
+    text(24,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
     battery_status(last_battery);
     if(linked)text(14,40,67,TR(m,TR(m,"已连接","Connected"),"Linked"),&p_font_20,CYAN,LV_TEXT_ALIGN_LEFT);
     else button_at(14,35,64,32,back,TR(m,"返回","Back"),true);
@@ -278,9 +282,9 @@ static void maze_mark(int x,int y,bool dim) {
 static bool motion_tile(const p_model_t *m,unsigned i){return m->standard_hw && i==3;}
 static void home(const p_model_t *m,int battery,uint64_t now) {
     header(m->standard_hw?TR(m,"即刻开玩","Ready to Play"):"Motion Play",battery);
-    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,40,44,PINK);theme_icon(P_ICON_STAR,188,44,PINK);}
+    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,30,44,PINK);theme_icon(P_ICON_STAR,198,44,PINK);}
     const char *names[]={
-        m->standard_hw?TR(m,"答案之书","Answers"):TR(m,TR(m,"摇一摇抽签","Shake Fortune"),"Fortune"),
+        m->standard_hw?TR(m,"答案之书","Answers"):TR(m,"灵感摇签","Fortune"),
         TR(m,"名片相册","Badge"),
         TR(m,TR(m,"番茄钟","Pomodoro"),"Pomodoro"),
         m->standard_hw?TR(m,"重力迷宫","Tilt Maze"):TR(m,"重力迷宫","Game"),
@@ -290,6 +294,11 @@ static void home(const p_model_t *m,int battery,uint64_t now) {
     const lv_image_dsc_t *icons[]={NULL,&p_art_nav_card,&p_art_nav_timer,
         NULL,NULL,&p_art_nav_video};
     static const unsigned symbols[]={0,P_ICON_PHOTO,P_ICON_TOMATO,P_ICON_MAZE,0,P_ICON_MORE};
+    const lv_font_t *nf=&p_font_20;
+    for(unsigned i=0;i<6;i++){
+        lv_point_t nsz;lv_text_get_size(&nsz,names[i],&p_font_20,0,2,102,LV_TEXT_FLAG_NONE);
+        if(nsz.y>p_font_20.line_height+4){nf=&p_font_16;break;}
+    }
     for(unsigned i=0;i<6;i++){
         int x=13+(int)(i%2)*110,y=simple_theme()?72+(int)(i/2)*73:67+(int)(i/2)*75;
         bool selected=i==m->focus;
@@ -309,7 +318,7 @@ static void home(const p_model_t *m,int battery,uint64_t now) {
             else {fortune_art=art(x+32,y+3,&p_fortune_icon[ui_theme]);if(dim)lv_obj_set_style_image_opa(fortune_art,LV_OPA_40,0);}
             panel(x,y,104,72,selected);
         }
-        text(x+1,y+(simple_theme()?45:47),102,names[i],&p_font_20,simple_theme()&&selected?SELECTED_INK:dim?MUTED:INK,LV_TEXT_ALIGN_CENTER);
+        text(x+1,y+(simple_theme()?45:47)+(nf==&p_font_16?2:0),102,names[i],nf,simple_theme()&&selected?SELECTED_INK:dim?MUTED:INK,LV_TEXT_ALIGN_CENTER);
     }
     const char *hint=motion_tile(m,m->focus)?TR(m,"此项需要 Motion 版","Requires Motion Edition"):TR(m,"上中切换 · 下键确认","UP/MID · BOT OK");
     if(m->storage_error)footer(TR(m,"进度暂未保存","Progress not saved"));
@@ -318,15 +327,15 @@ static void home(const p_model_t *m,int battery,uint64_t now) {
         snprintf(hint,sizeof(hint),"%s %02u:%02u · %s",m->phase==P_FOCUS?TR(m,"专注中","Focus"):TR(m,"休息中","Break"),s/60,s%60,TR(m,"下键进入","Bottom: Open"));
         footer(hint);
     }else if(simple_theme()){
-        box(13,293,214,24,ui_theme==P_THEME_GREEN?0x183b2a:0xefdaeb,9);
-        text(26,295,188,hint,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
-        if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,14,299,PINK);theme_icon(P_ICON_STAR,214,299,PINK);}
+        box(18,292,204,24,ui_theme==P_THEME_GREEN?0x183b2a:0xefdaeb,12);
+        text(33,295,174,hint,&p_font_16,INK,LV_TEXT_ALIGN_CENTER);
+        if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,23,298,PINK);theme_icon(P_ICON_STAR,205,298,PINK);}
     }else footer(hint);
 }
 
 static void welcome(const p_model_t *m,int battery) {
     header(TR(m,"欢迎体验","Welcome"),battery);
-    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,40,44,PINK);theme_icon(P_ICON_STAR,188,44,PINK);}
+    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,30,44,PINK);theme_icon(P_ICON_STAR,198,44,PINK);}
     lv_obj_t *card_bg=box(44,72,152,98,PALE,10);
     lv_obj_set_style_border_width(card_bg,2,0);
     lv_obj_set_style_border_color(card_bg,lv_color_hex(CYAN),0);
@@ -517,7 +526,7 @@ static void answer_book(const p_model_t *m,uint64_t now) {
             int ty=153-size.y/2;if(ty<100)ty=100;if(ty+size.y>210)ty=210-size.y;
             text(30,ty,180,display,af,BOOK_BROWN,LV_TEXT_ALIGN_CENTER);
             book_star(120,214,3,0xAD874D);
-            center(238,TR(m,"把这一页，留给心里的你","Keep this sign for yourself"),&p_font_16,0xC7BCD8);
+            text(10,240,220,TR(m,"把这一页，留给心里的你","Keep this sign for yourself"),&p_font_16,0xC7BCD8,LV_TEXT_ALIGN_CENTER);
             book_shape(14,272,134,34,BOOK_GOLD,BOOK_GOLD,0,8);
             text(18,280,126,TR(m,"按住上键再问","Hold Top: Again"),&p_font_16,BOOK_NIGHT,LV_TEXT_ALIGN_CENTER);
             book_shape(154,272,72,34,BOOK_INDIGO,BOOK_VIOLET,1,8);
@@ -550,7 +559,7 @@ static void fortune(const p_model_t *m,uint64_t now) {
     bool result=m->fortune.revealed;
     bool drawn=m->fortune.drawn && !result;
     bool onboarding=m->fortune.tutorial;
-    const char *title=m->standard_hw?TR(m,"答案之书","Answer Book"):(result?TR(m,"幸运签","Fortune"):TR(m,"摇一摇抽签","Fortune"));
+    const char *title=m->standard_hw?TR(m,"答案之书","Answer Book"):(result?TR(m,"幸运签","Fortune"):TR(m,"灵感摇签","Fortune"));
     if(onboarding)header(title,last_battery);
     else compact_title(m,title,(!result&&!drawn&&!m->standard_hw)||m->focus==1);
     if(result) {
@@ -645,10 +654,10 @@ static const char *sync_state(const p_model_t *m){
 /* The original card's status, portrait, copy and dock are independent of the
  * surrounding game's branded header. The return control is always top left. */
 static void card_heading(const p_model_t *m,const char *title,bool back){
-    button_at(12,8,62,32,back,TR(m,"返回","Back"),true);
-    if(title)text(77,9,107,title,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    button_at(16,10,62,32,back,TR(m,"返回","Back"),true);
+    if(title)text(81,11,100,title,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
     if(!title)battery_status(last_battery);
-    box(12,45,216,1,LINE,0);
+    box(12,46,216,1,LINE,0);
 }
 static void card(const p_model_t *m) {
     card_heading(m,NULL,m->focus==2);
@@ -708,7 +717,7 @@ static void card_connect(const p_model_t *m){
     card_heading(m,TR(m,"修改名片","Edit Badge"),!m->card_connection_dialog);
     if(!m->card_connection_dialog){
         card_code(50);
-        center(249,TR(m,"扫描二维码，\n用 APP/小程序\n修改名片信息。","Scan QR with App\nto edit your badge."),&p_font_20,INK);
+        text(24,252,192,TR(m,"扫描二维码，\n用 APP/小程序\n修改名片信息。","Scan QR with App\nto edit your badge."),&p_font_16,INK,LV_TEXT_ALIGN_CENTER);
     }
     if(m->card_connection_dialog){
         /* Opaque dialog avoids translucent full-screen layers on the C3. */
@@ -725,14 +734,14 @@ static void album(const p_model_t *m){
       if(describe_image(&photo,&photo_dsc)){
         photo_lease=photo.generation;
         art((240-(int)photo.width)/2,(320-(int)photo.height)/2,&photo_dsc);
-        if(m->album_controls_visible)button_at(9,9,65,32,true,TR(m,"返回","Back"),true);
+        if(m->album_controls_visible)button_at(16,12,64,32,true,TR(m,"返回","Back"),true);
         return;
       } else p_card_photo_release(photo.generation);
     }
     card_heading(m,TR(m,"电子相册","Album"),true);
     card_code(50);
-    center(249,TR(m,"目前没有照片","No photos yet"),&p_font_20,INK);
-    text(4,274,232,TR(m,"扫码连接 APP/小程序\n传输照片","Scan QR with App\nto upload photos"),&p_font_20,CYAN,LV_TEXT_ALIGN_CENTER);
+    center(250,TR(m,"目前没有照片","No photos yet"),&p_font_20,INK);
+    text(24,274,192,TR(m,"扫码连接 APP/小程序\n传输照片","Scan QR with App\nto upload photos"),&p_font_16,CYAN,LV_TEXT_ALIGN_CENTER);
 }
 static void timer(const p_model_t *m,uint64_t now) {
     compact_title(m,m->timer_state==P_TIMER_RUNNING?(m->phase==P_FOCUS?TR(m,"正在专注","Focusing"):TR(m,"正在休息","Resting")):m->timer_state==P_TIMER_PAUSED?TR(m,"计时暂停","Paused"):TR(m,"番茄钟","Pomodoro"),m->focus==3);
@@ -1011,10 +1020,10 @@ static void bear_game_tick(const p_model_t *m) {
     }
 }
 static void bear_game(const p_model_t *m) {
-    if(!simple_theme())cut_frame(4,4,232,313,CYAN,1);
-    text(14,12,212,TR(m,"障碍躲避","Obstacle Dodge"),&p_font_24,INK,LV_TEXT_ALIGN_LEFT);
+    if(!simple_theme())outer_frame();
+    text(22,12,196,TR(m,"障碍躲避","Obstacle Dodge"),&p_font_24,INK,LV_TEXT_ALIGN_LEFT);
     char sbuf[36];snprintf(sbuf,sizeof sbuf,TR(m,"本局 %u   最好 %u","SCORE %u   BEST %u"),(unsigned)m->game.score,(unsigned)m->game.best);
-    game_score_lbl=text(14,44,212,sbuf,&p_font_16,MUTED,LV_TEXT_ALIGN_LEFT);
+    game_score_lbl=text(22,44,196,sbuf,&p_font_16,MUTED,LV_TEXT_ALIGN_LEFT);
     for(unsigned lane=0;lane<3;lane++){
         lv_obj_t *ln=box(6,game_lane_y((uint8_t)lane),228,66,PALE,10);
         lv_obj_set_style_border_color(ln,lv_color_hex(LINE),0);
@@ -1081,7 +1090,7 @@ static void maze_tick_ui(const p_model_t *m,uint64_t now) {
         }
     }
     if(maze_tilt_dot){
-        int16_t dx=(int16_t)(164 + (int)lroundf(m->maze.tilt_x * 6.0f));
+        int16_t dx=(int16_t)(160 + (int)lroundf(m->maze.tilt_x * 6.0f));
         int16_t dy=(int16_t)(18 + (int)lroundf(m->maze.tilt_y * 6.0f));
         if(dx!=maze_drawn_dx || dy!=maze_drawn_dy){
             maze_drawn_dx=dx;maze_drawn_dy=dy;
@@ -1136,17 +1145,17 @@ static void maze_game(const p_model_t *m,uint64_t now) {
         nav_hint(m);
         return;
     }
-    if(!simple_theme())cut_frame(4,4,232,313,CYAN,1);
+    if(!simple_theme())outer_frame();
     char lbuf[20],tbuf[16];
     snprintf(lbuf,sizeof lbuf,"L%u/%u",(unsigned)(m->maze.level+1u),(unsigned)P_MAZE_LEVEL_COUNT);
-    text(14,10,64,lbuf,&p_font_20,CYAN,LV_TEXT_ALIGN_LEFT);
+    text(20,10,60,lbuf,&p_font_20,CYAN,LV_TEXT_ALIGN_LEFT);
     uint32_t tenths=m->maze.level_ms/100u;
     snprintf(tbuf,sizeof tbuf,"%u.%us",(unsigned)(tenths/10u),(unsigned)(tenths%10u));
-    maze_time_lbl=text(76,10,74,tbuf,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
-    lv_obj_t *gauge=box(156,10,20,20,PALE,10);
+    maze_time_lbl=text(76,10,70,tbuf,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    lv_obj_t *gauge=box(152,10,20,20,PALE,10);
     lv_obj_set_style_border_width(gauge,1,0);
     lv_obj_set_style_border_color(gauge,lv_color_hex(LINE),0);
-    maze_tilt_dot=box(164,18,4,4,PINK,2);
+    maze_tilt_dot=box(160,18,4,4,PINK,2);
     battery_status(last_battery);
     if(m->maze.zero_toast_until_ms && now<m->maze.zero_toast_until_ms){
         lv_obj_t *toast=box(58,8,124,24,CYAN,6);
@@ -1195,7 +1204,7 @@ static void maze_game(const p_model_t *m,uint64_t now) {
                      (unsigned)(tenths/10u),(unsigned)(tenths%10u));
             center(120,info,&p_font_20,INK);
             button_at(28,162,184,38,m->focus==0,final_lvl?TR(m,"再玩一轮","Play Again"):TR(m,"下一关","Next Level"),true);
-            button_at(28,212,184,38,m->focus==1,TR(m,"返回首页","Home"),true);
+            button_at(28,212,184,38,m->focus==1,m->maze.onboarding?TR(m,"查看教程","View Guide"):TR(m,"返回首页","Home"),true);
         }else{
             center(76,TR(m,"已暂停","Paused"),&p_font_20,CYAN);
             button_at(28,108,184,32,m->focus==0,TR(m,"继续游戏","Resume"),true);
@@ -1213,7 +1222,7 @@ static void maze_game(const p_model_t *m,uint64_t now) {
     box_in(maze_ball,2,2,3,3,0xffffff,2);
     maze_active=true;
     maze_drawn_bx=bx;maze_drawn_by=by;
-    maze_drawn_dx=164+(int16_t)lroundf(m->maze.tilt_x*6.0f);
+    maze_drawn_dx=160+(int16_t)lroundf(m->maze.tilt_x*6.0f);
     maze_drawn_dy=18+(int16_t)lroundf(m->maze.tilt_y*6.0f);
     lv_obj_set_pos(maze_tilt_dot,maze_drawn_dx,maze_drawn_dy);
     maze_drawn_tenths=tenths;maze_drawn_trap=m->maze.trap_flash;

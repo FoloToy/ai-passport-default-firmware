@@ -104,7 +104,7 @@ typedef struct {
  p_fortune_t fortune;
  uint64_t fortune_drawn_at;
  uint8_t cue_pending; /* p_cue_t, played and cleared by the main task */
- bool tutorial_seen;
+ bool tutorial_seen, tutorial_return_home;
  uint64_t unsupported_home_at;
  p_sensor_status_t sensor;
  /* No QMI8658A answered at boot: a standard Passport running this firmware.
