@@ -238,6 +238,73 @@ static void community_layouts_test(void){
     entry(t+32*n++,0,0,0x10000,0x7f0000,"factory");
     md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
     assert(!install_layout_build_for_app(t,0x10000,0x7010b0,0x7110b0,&plan));
+
+    /* Case 8: 像素水管工大冒险 (nvs@0x9000+0x16000 crosses 0x10000, factory@0x20000 1.98 MiB). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x16000,"nvs");
+    entry(t+32*n++,1,1,0x1f000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x20000,0x7e0000,"factory");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app_ex(t,0x20000,0x1faca0,0x21aca0,(1u<<2),true,&plan));
+    assert(!plan.vault_identity && plan.app_size>=0x1faca0);
+    bool saw_nvs=false,saw_phy=false; saw_id=false;
+    for(unsigned i=0;i<plan.count;i++){
+        if(!strcmp(plan.parts[i].label,"nvs")){saw_nvs=true;assert(plan.parts[i].target>=0x10000+plan.app_size);}
+        if(!strcmp(plan.parts[i].label,"phy_init"))saw_phy=true;
+        if(plan.parts[i].preserve && plan.parts[i].target==PASSPORT_ID_START)saw_id=true;
+    }
+    assert(saw_nvs && saw_phy && saw_id);
+
+    /* Case 9: 特斯拉 (otadata@0xf000+0x2000 crosses 0x10000, factory@0x20000 2.42 MiB, cardid@0x356000). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,0,0xf000,0x2000,"otadata");
+    entry(t+32*n++,1,1,0x11000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x20000,0x300000,"factory");
+    entry(t+32*n++,1,0x99,0x356000,0x4000,"cardid");
+    entry(t+32*n++,1,3,0x35a000,0x10000,"coredump");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app_ex(t,0x20000,0x26d000,0x28d000,(1u<<3),true,&plan));
+    assert(!plan.vault_identity);
+
+    /* Case 10: 小智英文版 (ESP-IDF 5.x readonly flags=2 + 6 empty partitions sharing 828 KiB proportionally). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x10000,0x300000,"factory");
+    entry(t+32*n++,1,0x82,0x310000,0x20000,"imgstore");
+    entry(t+32*n++,1,0x82,0x330000,0x26000,"imgframe");
+    entry(t+32*n++,1,2,0x356000,0x4000,"cardid");
+    entry(t+32*n++,1,0x82,0x35a000,0x20000,"imguser");
+    entry(t+32*n++,1,0x82,0x37a000,0x80000,"audio");
+    entry(t+32*n++,1,0x82,0x3fa000,0x20000,"imgava");
+    entry(t+32*n++,1,0x82,0x41a000,0xe6000,"assets");
+    entry(t+32*n,1,0x40,0x500000,0xe9000,"petart"); t[32*n+28]=2; n++;
+    entry(t+32*n++,1,0x42,0x5e9000,0x17000,"theme_cache");
+    entry(t+32*n,1,0x41,0x600000,0x200000,"companion"); t[32*n+28]=2; n++;
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    uint32_t xiaozhi_non_ff=(1u<<2)|(1u<<8)|(1u<<10)|(1u<<12);
+    assert(install_layout_build_for_app_ex(t,0x10000,0x2cb800,0x800000,xiaozhi_non_ff,true,&plan));
+    bool saw_assets_xz=false,saw_petart_ro=false;
+    for(unsigned i=0;i<plan.count;i++){
+        if(!strcmp(plan.parts[i].label,"assets")){saw_assets_xz=true;assert(plan.parts[i].size>=0x8000 && !plan.parts[i].copy);}
+        if(!strcmp(plan.parts[i].label,"petart")){saw_petart_ro=true;assert(plan.parts[i].flags==2);}
+    }
+    assert(saw_assets_xz && saw_petart_ro);
+
+    /* Case 11: EVA音乐播放器 (8 MiB full flash dump with empty 5.94 MiB FAT 0x81 music partition). */
+    memset(t,255,sizeof t); n=0;
+    entry(t+32*n++,1,2,0x9000,0x6000,"nvs");
+    entry(t+32*n++,1,1,0xf000,0x1000,"phy_init");
+    entry(t+32*n++,0,0,0x10000,0x200000,"factory");
+    entry(t+32*n++,1,0x81,0x210000,0x5f0000,"music");
+    md=t+32*n;md[0]=md[1]=0xeb;mbedtls_md5(t,32*n,md+16);
+    assert(install_layout_build_for_app_ex(t,0x10000,0x1e8400,0x800000,(1u<<2),true,&plan));
+    bool saw_music=false;
+    for(unsigned i=0;i<plan.count;i++){
+        if(!strcmp(plan.parts[i].label,"music")){saw_music=true;assert(plan.parts[i].size>=0x300000 && !plan.parts[i].copy);}
+    }
+    assert(saw_music);
 }
 static void id_vault_roundtrip_test(void){
     setup();

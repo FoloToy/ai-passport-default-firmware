@@ -32,6 +32,8 @@ static void page(p_model_t *m,p_page_t target) {
  }
  if(target==P_CONTROLLER || target==P_PAD_PLAY || target==P_MAZE)m->sensor=sensor_on_entry(m);
  if(target==P_MAZE)p_maze_reset_all(&m->maze);
+ else if(m->page==P_MAZE)m->maze.onboarding=false;
+ m->tutorial_return_home=false;
  if(target==P_PAD_PLAY || m->page==P_PAD_PLAY){
   m->pad=(p_pad_view_t){0};m->pad_calibrated=false;m->pad_exit_hint=false;m->pad_hold_since=0;m->pad_key_plus_one=0;m->pad_axes_valid=false;
  }
@@ -134,7 +136,7 @@ void p_back(p_model_t *m,uint64_t now) {
  switch(m->page) {
  case P_PAD_PLAY:case P_CONTROLLER:page(m,P_HOME);m->focus=4;break;
  case P_MAZE:page(m,P_HOME);m->focus=3;break;
- case P_TUTORIAL:back_to_more(m);break;
+ case P_TUTORIAL:if(m->tutorial_return_home)page(m,P_HOME);else back_to_more(m);break;
  case P_ALBUM:page(m,P_CARD);m->focus=1;break;
  case P_CARD_CONNECT:page(m,P_CARD);break;
  case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:case P_DOWNLOAD_APP:back_to_more(m);break;
@@ -184,6 +186,7 @@ static void select_item(p_model_t *m,uint64_t now) {
   if(m->standard_hw){page(m,P_HOME);}
   else {
    page(m,P_MAZE);
+   m->maze.onboarding=true;
    p_maze_start_level(&m->maze,0,now);
    m->cue_pending=P_CUE_START;
    changed(m,false);
@@ -199,6 +202,9 @@ static void select_item(p_model_t *m,uint64_t now) {
    if(focus==0){
     uint8_t next=(uint8_t)((m->maze.level+1u)%P_MAZE_LEVEL_COUNT);
     p_maze_start_level(&m->maze,next,now);m->cue_pending=P_CUE_START;changed(m,false);
+   }else if(m->maze.onboarding){
+    page(m,P_TUTORIAL);
+    m->tutorial_return_home=true;
    }else p_back(m,now);
   }else if(m->maze.paused){
    if(focus==0){m->maze.paused=false;m->maze.last_tick_ms=now;changed(m,false);}

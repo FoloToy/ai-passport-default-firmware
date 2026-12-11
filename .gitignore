@@ -11,3 +11,7 @@ release/
 build-*/
 .DS_Store
 host_test/mini_program_compat/client/*.js
+
+device-backups/
+managed_components
+tools/node_modules

@@ -364,9 +364,36 @@ static void timer_face_down(void) {
  choose(&m,2);assert(m.page==P_HOME&&!m.face_seen&&!m.face_down);
 }
 
+static void maze_onboarding_clear_to_tutorial(void) {
+ p_model_t m;now=100;p_init(&m,0,0,384,now);p_boot_begin(&m);p_boot_visible(&m,now);now+=3300;p_tick(&m,now);
+ assert(m.page==P_WELCOME);
+ tap(&m,P_BOTTOM);
+ assert(m.page==P_MAZE&&m.maze.running&&m.maze.onboarding&&m.maze.level==0);
+ m.sensor=P_SENSOR_READY;
+ /* Clear level 1 during onboarding: button 0 advances while keeping onboarding active. */
+ m.maze.cleared=true;m.focus=0;assert(p_menu_count(&m)==2);
+ choose(&m,0);
+ assert(m.page==P_MAZE&&m.maze.running&&!m.maze.cleared&&m.maze.level==1&&m.maze.onboarding);
+ /* Clear level 2 during onboarding: button 1 opens tutorial QR, exiting tutorial goes Home. */
+ m.maze.cleared=true;m.focus=0;assert(p_menu_count(&m)==2);
+ choose(&m,1);
+ assert(m.page==P_TUTORIAL&&!m.maze.onboarding&&m.tutorial_return_home&&p_menu_count(&m)==1);
+ choose(&m,0);
+ assert(m.page==P_HOME&&m.focus==0&&!m.tutorial_return_home);
+ /* Entering Gravity Maze from Home: onboarding is false; button 1 after clear goes back to Home. */
+ choose(&m,3);assert(m.page==P_MAZE&&!m.maze.running&&!m.maze.onboarding);
+ choose(&m,0);assert(m.page==P_MAZE&&m.maze.running&&!m.maze.onboarding);
+ m.maze.cleared=true;m.focus=0;assert(p_menu_count(&m)==2);
+ choose(&m,1);assert(m.page==P_HOME&&m.focus==3&&!m.tutorial_return_home);
+ /* Entering Tutorial from More still returns to More. */
+ choose(&m,5);assert(m.page==P_MORE);
+ choose(&m,2);assert(m.page==P_TUTORIAL&&!m.tutorial_return_home);
+ choose(&m,0);assert(m.page==P_MORE&&m.focus==2);
+}
+
 int main(void) {
- complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); maze_onboarding_and_fortune();silent_sensor_onboarding_home();standard_board();
+ complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); maze_onboarding_and_fortune();maze_onboarding_clear_to_tutorial();silent_sensor_onboarding_home();standard_board();
  timer_background_pause_alarm(); sleep_wake_and_large_time(); alarm_during_held_press();
  boot_first_frame_and_skip();controller_navigation_and_keys();controller_linked_zone();timer_face_down();
- puts("model: 14 behavioral groups passed"); return 0;
+ puts("model: 15 behavioral groups passed"); return 0;
 }

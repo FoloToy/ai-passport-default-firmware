@@ -126,7 +126,7 @@ def collect_notices(root,description):
     files['NOTICES/README.md']=('''# 许可与素材来源
 
 本包保留项目、实际构建组件和字体的许可证原文。
-LXGW WenKai 衍生字体 Passport Text 使用 OFL 1.1。
+Source Han Sans SC (思源黑体) 衍生字体 Passport Sans 使用 OFL 1.1。
 字体衍生名称与逐字形覆盖信息见 manifest.json；原始字体许可见对应 OFL 文件。
 插画使用内置图像生成工具制作，并沿用用户指定宠物项目的角色；来源见 artwork 和 launcher_artwork。
 FoloToy 品牌开机音乐沿用用户指定小智 .14 版本，统一开机动画已与指定仓库的固定提交逐字节核对；来源与哈希见包内来源说明。

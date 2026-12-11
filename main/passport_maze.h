@@ -39,6 +39,7 @@ typedef struct {
     bool running, paused, cleared, trap_flash;
     bool zero_valid, rezero_pending, tilt_valid;
     bool new_best;
+    bool onboarding;
     uint8_t level, unlocked_level, focus;
     uint16_t attempts;
     float ball_x, ball_y, vx, vy;
