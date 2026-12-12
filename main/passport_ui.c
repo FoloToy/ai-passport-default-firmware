@@ -1034,7 +1034,7 @@ static void more(const p_model_t *m) {
 }
 static void download_app(const p_model_t *m) {
     (void)m;
-    static const char url[]="https://ai-passport.folotoy.cn/tools/web-flasher/";
+    static const char url[]="https://ai-passport.folotoy.cn/get-app/";
     compact_title("下载 APP",true);
     cut_frame(24,78,192,190,CYAN,2);slashes(15,109,PINK);slashes(211,209,PINK);
     box(28,82,184,182,0xffffff,0);
