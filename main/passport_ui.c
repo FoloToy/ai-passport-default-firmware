@@ -58,10 +58,14 @@ static unsigned last_fortune_stage,shown_hint;
 static int stick_from,stick_to,shown_stick_y,shown_open,stick_mouth;
 static unsigned drawn_focus,shown_jar_ms;
 static p_sensor_status_t drawn_sensor;
-static lv_obj_t *maze_ball,*maze_tilt_dot,*maze_time_lbl;
+static lv_obj_t *maze_ball,*maze_tilt_dot,*maze_time_lbl,*maze_cal_fill;
 static bool maze_active,maze_drawn_trap;
-static int16_t maze_drawn_bx,maze_drawn_by,maze_drawn_dx,maze_drawn_dy;
+static int16_t maze_drawn_bx,maze_drawn_by,maze_drawn_dx,maze_drawn_dy,maze_drawn_cal_w;
 static uint32_t maze_drawn_tenths;
+static lv_obj_t *cal_bubble,*cal_bar_fill;
+static bool cal_active;
+static int16_t cal_drawn_bx,cal_drawn_by,cal_drawn_bar_w;
+static uint32_t cal_drawn_col;
 
 static lv_obj_t *box_in(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,int radius) {
     lv_obj_t *o=lv_obj_create(parent);
@@ -852,6 +856,13 @@ static void maze_tick_ui(const p_model_t *m,uint64_t now) {
             lv_label_set_text(maze_time_lbl,tbuf);
         }
     }
+    if(maze_cal_fill){
+        int16_t cw=(int16_t)((152u * (unsigned)m->maze.cal_progress_pct) / 100u);
+        if(cw!=maze_drawn_cal_w){
+            maze_drawn_cal_w=cw;
+            lv_obj_set_width(maze_cal_fill,cw);
+        }
+    }
     (void)now;
 }
 static void maze_game(const p_model_t *m,uint64_t now) {
@@ -950,7 +961,7 @@ static void maze_game(const p_model_t *m,uint64_t now) {
                      (unsigned)(tenths/10u),(unsigned)(tenths%10u));
             center(120,info,&p_font_20,INK);
             button_at(28,162,184,38,m->focus==0,final_lvl?"再玩一轮":"下一关",true);
-            button_at(28,212,184,38,m->focus==1,m->maze.onboarding?"查看教程":"返回首页",true);
+            button_at(28,212,184,38,m->focus==1,m->maze.onboarding?"AI PASSPORT 新手教程":"返回首页",true);
         }else{
             center(76,"已暂停",&p_font_20,CYAN);
             button_at(28,108,184,32,m->focus==0,"继续游戏",true);
@@ -966,13 +977,148 @@ static void maze_game(const p_model_t *m,uint64_t now) {
     int16_t by=(int16_t)(P_MAZE_ORIGIN_Y+(int)lroundf(m->maze.ball_y)-5);
     maze_ball=box(bx,by,10,10,m->maze.trap_flash?PINK:(simple_theme()?INK:CYAN),5);
     box_in(maze_ball,2,2,3,3,0xffffff,2);
+    if(m->maze.calibrating){
+        lv_obj_t *cb=box(28,126,184,64,BG,10);
+        lv_obj_set_style_border_width(cb,2,0);
+        lv_obj_set_style_border_color(cb,lv_color_hex(CYAN),0);
+        center(137,m->maze.cal_from_start?"稳住握姿 · 准备开球":"稳住握姿 · 正在校零",&p_font_16,INK);
+        lv_obj_t *track=box(44,166,152,10,LINE,5);
+        int16_t cw=(int16_t)((152u * (unsigned)m->maze.cal_progress_pct) / 100u);
+        maze_cal_fill=box_in(track,0,0,cw,10,CYAN,5);
+        maze_drawn_cal_w=cw;
+    }
     maze_active=true;
     maze_drawn_bx=bx;maze_drawn_by=by;
     maze_drawn_dx=160+(int16_t)lroundf(m->maze.tilt_x*6.0f);
     maze_drawn_dy=18+(int16_t)lroundf(m->maze.tilt_y*6.0f);
     lv_obj_set_pos(maze_tilt_dot,maze_drawn_dx,maze_drawn_dy);
     maze_drawn_tenths=tenths;maze_drawn_trap=m->maze.trap_flash;
-    footer("上键校零 · 下键暂停");
+    footer(m->maze.calibrating?"请稳住机身，马上开始":"上键校零 · 下键暂停");
+}
+static void imu_cal_tick_ui(const p_model_t *m) {
+    if(!cal_active)return;
+    if(cal_bubble){
+        int16_t bx=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_x * 28.0f));
+        int16_t by=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_y * 28.0f));
+        if(bx!=cal_drawn_bx || by!=cal_drawn_by){
+            cal_drawn_bx=bx;cal_drawn_by=by;
+            lv_obj_set_pos(cal_bubble,bx,by);
+        }
+        bool centered=hypotf(m->imu_flat_cal.bubble_x,m->imu_flat_cal.bubble_y)<=0.35f;
+        uint32_t col=(m->imu_flat_cal.phase==P_CAL_DONE || centered)?LIME:
+                     (m->imu_flat_cal.phase==P_CAL_SAMPLING || m->imu_flat_cal.phase==P_CAL_SETTLING)?CYAN:PINK;
+        if(col!=cal_drawn_col){
+            cal_drawn_col=col;
+            lv_obj_set_style_bg_color(cal_bubble,lv_color_hex(col),0);
+        }
+    }
+    if(cal_bar_fill){
+        int16_t bw=(int16_t)((176u * (unsigned)m->imu_flat_cal.progress_pct) / 100u);
+        if(bw!=cal_drawn_bar_w){
+            cal_drawn_bar_w=bw;
+            lv_obj_set_width(cal_bar_fill,bw);
+        }
+    }
+}
+static void imu_cal_page(const p_model_t *m) {
+    if(m->standard_hw || m->sensor==P_SENSOR_MISSING){
+        bool standard=m->standard_hw;
+        compact_title("体感校准",true);
+        lv_obj_t *ring=box(88,88,64,64,PALE,32);
+        lv_obj_set_style_border_width(ring,2,0);
+        lv_obj_set_style_border_color(ring,lv_color_hex(LINE),0);
+        box(115,115,10,10,standard?MUTED:PINK,5);
+        center(164,standard?motion_needed:sensor_silent,&p_font_24,standard?CYAN:PINK);
+        text(6,202,228,standard?no_sensor:sensor_retry,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        if(standard)center(236,"其他功能都能正常使用",&p_font_16,MUTED);
+        footer("下键返回");
+        return;
+    }
+    if(m->sensor==P_SENSOR_STARTING){
+        compact_title("体感校准",true);
+        center(146,"正在检测体感",&p_font_24,INK);
+        footer("下键返回");
+        return;
+    }
+    p_cal_phase_t ph=m->imu_flat_cal.phase;
+    bool onboard=m->imu_cal_onboarding;
+    bool busy=(ph==P_CAL_SETTLING || ph==P_CAL_SAMPLING);
+    bool back_sel=false;
+    if(!busy){
+        if(onboard)back_sel=(ph==P_CAL_IDLE && m->focus==1);
+        else back_sel=(ph==P_CAL_DONE)?(m->focus==2):(m->imu_cal.valid?(m->focus==2):(m->focus==1));
+    }
+    if(onboard){
+        if(!simple_theme())outer_frame();
+        text(24,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
+        battery_status(last_battery);
+        if(ph==P_CAL_IDLE)button_at(14,35,64,32,back_sel,"跳过",true);
+        text(85,34,137,"体感校准",&p_font_24,INK,LV_TEXT_ALIGN_RIGHT);
+        box(17,70,205,1,LINE,0);
+    }else if(busy){
+        if(!simple_theme())outer_frame();
+        text(24,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
+        battery_status(last_battery);
+        text(85,34,137,"体感校准",&p_font_24,INK,LV_TEXT_ALIGN_RIGHT);
+        box(17,70,205,1,LINE,0);
+    }else{
+        compact_title("体感校准",back_sel);
+    }
+    uint32_t ring_col=ph==P_CAL_DONE?LIME:busy?CYAN:LINE;
+    lv_obj_t *ring=box(78,78,84,84,PALE,42);
+    lv_obj_set_style_border_width(ring,2,0);
+    lv_obj_set_style_border_color(ring,lv_color_hex(ring_col),0);
+    box(86,119,68,2,LINE,0);
+    box(119,86,2,68,LINE,0);
+    lv_obj_t *inner=box(109,109,22,22,PALE,11);
+    lv_obj_set_style_border_width(inner,1,0);
+    lv_obj_set_style_border_color(inner,lv_color_hex(ph==P_CAL_DONE?LIME:CYAN),0);
+    int16_t bx=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_x * 28.0f));
+    int16_t by=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_y * 28.0f));
+    bool centered=hypotf(m->imu_flat_cal.bubble_x,m->imu_flat_cal.bubble_y)<=0.35f;
+    uint32_t bcol=(ph==P_CAL_DONE || centered)?LIME:busy?CYAN:PINK;
+    cal_bubble=box(bx,by,12,12,bcol,6);
+    cal_drawn_bx=bx;cal_drawn_by=by;cal_drawn_col=bcol;
+    cal_active=true;
+    if(ph==P_CAL_DONE){
+        center(170,"校准完成",&p_font_20,LIME);
+        center(196,onboard?"水平已归零，现在去玩迷宫":"已保存，所有体感玩法生效",&p_font_16,MUTED);
+        button_at(24,224,192,30,m->focus==0,onboard?"开始重力迷宫":"完成",true);
+        button_at(24,258,192,28,m->focus==1,"重新校准",true);
+        nav_hint();
+        return;
+    }
+    if(ph==P_CAL_SETTLING){
+        center(174,"请松手，保持平放",&p_font_20,CYAN);
+        lv_obj_t *track=box(32,208,176,12,LINE,6);
+        cal_bar_fill=box_in(track,0,0,0,12,CYAN,6);
+        cal_drawn_bar_w=0;
+        center(232,"即将开始采样，请勿触碰",&p_font_16,MUTED);
+        footer("屏幕朝上平放桌面");
+        return;
+    }
+    if(ph==P_CAL_SAMPLING){
+        center(174,"正在校准，请勿触碰",&p_font_20,CYAN);
+        lv_obj_t *track=box(32,208,176,12,LINE,6);
+        int16_t bw=(int16_t)((176u * (unsigned)m->imu_flat_cal.progress_pct) / 100u);
+        cal_bar_fill=box_in(track,0,0,bw,12,CYAN,6);
+        cal_drawn_bar_w=bw;
+        center(232,"约 2 秒自动完成",&p_font_16,MUTED);
+        footer("保持屏幕朝上平放");
+        return;
+    }
+    if(m->imu_flat_cal.moved_warning)center(168,"检测到晃动，请放平重试",&p_font_20,PINK);
+    else if(m->imu_flat_cal.not_flat_warning || m->imu_flat_cal.error_warning)center(168,"未放平，请屏幕朝上平放",&p_font_20,PINK);
+    else center(168,"屏幕朝上平放桌面",&p_font_20,INK);
+    center(195,(!onboard && m->imu_cal.valid)?"已校准 · 放平后点击重校":"放平后按最下方键开始",&p_font_16,MUTED);
+    if(!onboard && m->imu_cal.valid){
+        button_at(24,224,192,30,m->focus==0,"开始校准",true);
+        button_at(24,258,192,28,m->focus==1,"恢复默认校准",true);
+        nav_hint();
+    }else{
+        button_at(24,232,192,38,m->focus==0,"开始校准",true);
+        footer(onboard?"放平后按下键开始":"放平后按最下方键开始");
+    }
 }
 static void controller_play(const p_model_t *m,uint64_t now) {
     const p_pad_view_t *v=&m->pad;
@@ -1026,26 +1172,11 @@ static void more(const p_model_t *m) {
     compact_title("更多玩法",m->focus==6);
     row(0,m->focus,74,32,"声音与屏幕");
     row(1,m->focus,109,32,"主题");
-    row(2,m->focus,144,32,"新手教程");
-    row(3,m->focus,179,32,"换一个玩法");
-    row(4,m->focus,214,32,"固件更新");
-    row(5,m->focus,249,32,"下载 APP");
+    row(2,m->focus,144,32,"体感校准");
+    row(3,m->focus,179,32,"新手教程");
+    row(4,m->focus,214,32,"换一个玩法");
+    row(5,m->focus,249,32,"固件更新");
     nav_hint();
-}
-static void download_app(const p_model_t *m) {
-    (void)m;
-    static const char url[]="https://ai-passport.folotoy.cn/tools/web-flasher/";
-    compact_title("下载 APP",true);
-    cut_frame(24,78,192,190,CYAN,2);slashes(15,109,PINK);slashes(211,209,PINK);
-    box(28,82,184,182,0xffffff,0);
-    lv_obj_t *qr=lv_qrcode_create(root);
-    lv_qrcode_set_size(qr,176);
-    lv_qrcode_set_quiet_zone(qr,true);
-    lv_qrcode_set_dark_color(qr,lv_color_black());
-    lv_qrcode_set_light_color(qr,lv_color_white());
-    if(lv_qrcode_update(qr,url,(uint32_t)(sizeof url-1))==LV_RESULT_OK)lv_obj_set_pos(qr,32,85);
-    else lv_obj_delete(qr);
-    center(276,"扫码前往官网下载",&p_font_20,INK);
 }
 /* Another firmware replaces this one completely, so the phone installer is
  * only opened after one explicit confirmation that says how to come back. */
@@ -1123,6 +1254,9 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
         if(m->page==P_MAZE && m->revision==last_revision && maze_active){
             maze_tick_ui(m,now);return;
         }
+        if(m->page==P_IMU_CAL && m->revision==last_revision && cal_active){
+            imu_cal_tick_ui(m);return;
+        }
         /* Live pad values and the exit bar never rebuild the tree. */
         if(m->page==P_PAD_PLAY && m->revision==last_revision && (widget_on || (exit_fill && battery==last_battery))) {
             if(widget_on)widget_tick(m);
@@ -1139,7 +1273,8 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     drawn_sensor=m->sensor;drawn_focus=m->focus;
     lv_obj_clean(root);stroke_used=0;action_count=0;
     exit_fill=NULL;widget_on=false;widget_guard=NULL;widget_cell[0]=NULL;
-    maze_active=false;maze_ball=NULL;maze_tilt_dot=NULL;maze_time_lbl=NULL;
+    maze_active=false;maze_ball=NULL;maze_tilt_dot=NULL;maze_time_lbl=NULL;maze_cal_fill=NULL;
+    cal_active=false;cal_bubble=NULL;cal_bar_fill=NULL;
     memset(widget_fill,0,sizeof widget_fill);memset(widget_number,0,sizeof widget_number);
     if(!(m->page==P_PAD_PLAY && m->pad.slot && m->pad.layout.count))set_rotation(0);
     lv_image_cache_drop(&avatar_dsc);lv_image_cache_drop(&photo_dsc);
@@ -1160,9 +1295,9 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     case P_ALARM:alarm(m);break;
     case P_CONTROLLER:case P_PAD_PLAY:controller_play(m,now);break;
     case P_MAZE:maze_game(m,now);break;
+    case P_IMU_CAL:imu_cal_page(m);break;
     case P_BOOT:boot(m,now);break;
     case P_MORE:more(m);break;
-    case P_DOWNLOAD_APP:download_app(m);break;
     case P_UPDATE:case P_INSTALLER:installer(m);break;
     case P_TUTORIAL:tutorial(m);break;
     case P_SETTINGS:settings(m);break;

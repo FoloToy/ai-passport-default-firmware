@@ -218,6 +218,30 @@ void p_maze_reset_all(p_maze_t *z) {
     z->total_clears = clears;
     z->trap_falls = falls;
     z->save_dirty = dirty;
+    z->zero_roll = 0.0f;
+    z->zero_pitch = 0.0f;
+    z->zero_valid = true;
+}
+
+static void maze_begin_cal(p_maze_t *z, uint64_t now, bool from_start) {
+    z->calibrating = true;
+    z->cal_from_start = from_start;
+    z->cal_just_finished = false;
+    z->cal_progress_pct = 0u;
+    z->rezero_pending = true;
+    z->cal_start_ms = now;
+    z->cal_settle_until_ms = now + 250u;
+    z->cal_window_start_ms = z->cal_settle_until_ms;
+    z->cal_samples = 0u;
+    z->cal_sum_roll = 0.0f;
+    z->cal_sum_pitch = 0.0f;
+    z->cal_min_roll = z->cal_max_roll = 0.0f;
+    z->cal_min_pitch = z->cal_max_pitch = 0.0f;
+    z->vx = 0.0f;
+    z->vy = 0.0f;
+    z->tilt_x = 0.0f;
+    z->tilt_y = 0.0f;
+    z->zero_toast_until_ms = 0u;
 }
 
 void p_maze_start_level(p_maze_t *z, uint8_t level, uint64_t now) {
@@ -244,12 +268,18 @@ void p_maze_start_level(p_maze_t *z, uint8_t level, uint64_t now) {
     z->last_tick_ms = now;
     z->trap_until_ms = 0;
     z->last_bump_cue_ms = 0;
-    z->rezero_pending = !z->zero_valid;
+    z->calibrating = false;
+    z->cal_just_finished = false;
+    z->rezero_pending = false;
+    if (!z->zero_valid) {
+        z->zero_roll = 0.0f;
+        z->zero_pitch = 0.0f;
+        z->zero_valid = true;
+    }
 }
 
 void p_maze_request_rezero(p_maze_t *z, uint64_t now) {
-    z->rezero_pending = true;
-    z->zero_toast_until_ms = now + 1200u;
+    maze_begin_cal(z, now, false);
 }
 
 void p_maze_set_pose(p_maze_t *z, float roll, float pitch, bool valid, uint64_t now) {
@@ -257,12 +287,73 @@ void p_maze_set_pose(p_maze_t *z, float roll, float pitch, bool valid, uint64_t 
     if (!z->tilt_valid) return;
     z->roll = roll;
     z->pitch = pitch;
+    if (z->calibrating) {
+        if (z->paused || z->cleared) return;
+        const uint32_t hold_ms = 450u;
+        const uint16_t min_samples = 14u;
+        const uint32_t timeout_ms = 1600u;
+        if (now < z->cal_settle_until_ms) {
+            z->cal_progress_pct = 0u;
+            z->tilt_x = 0.0f;
+            z->tilt_y = 0.0f;
+            return;
+        }
+        if (z->cal_samples == 0u) {
+            z->cal_window_start_ms = now;
+            z->cal_sum_roll = roll;
+            z->cal_sum_pitch = pitch;
+            z->cal_min_roll = z->cal_max_roll = roll;
+            z->cal_min_pitch = z->cal_max_pitch = pitch;
+            z->cal_samples = 1u;
+        } else {
+            if (roll < z->cal_min_roll) z->cal_min_roll = roll;
+            if (roll > z->cal_max_roll) z->cal_max_roll = roll;
+            if (pitch < z->cal_min_pitch) z->cal_min_pitch = pitch;
+            if (pitch > z->cal_max_pitch) z->cal_max_pitch = pitch;
+            if ((z->cal_max_roll - z->cal_min_roll) > 4.5f ||
+                (z->cal_max_pitch - z->cal_min_pitch) > 4.5f) {
+                z->cal_window_start_ms = now;
+                z->cal_sum_roll = roll;
+                z->cal_sum_pitch = pitch;
+                z->cal_min_roll = z->cal_max_roll = roll;
+                z->cal_min_pitch = z->cal_max_pitch = pitch;
+                z->cal_samples = 1u;
+            } else {
+                z->cal_sum_roll += roll;
+                z->cal_sum_pitch += pitch;
+                if (z->cal_samples < UINT16_MAX) z->cal_samples++;
+            }
+        }
+        uint64_t win_elapsed = now >= z->cal_window_start_ms ? (now - z->cal_window_start_ms) : 0u;
+        uint64_t total_elapsed = now >= z->cal_start_ms ? (now - z->cal_start_ms) : 0u;
+        unsigned pct = (unsigned)((win_elapsed * 100u) / hold_ms);
+        if (pct > 99u) pct = 99u;
+        z->cal_progress_pct = (uint8_t)pct;
+        bool steady_done = z->cal_samples >= min_samples && win_elapsed >= hold_ms;
+        bool timed_out = total_elapsed >= timeout_ms;
+        if (steady_done || timed_out) {
+            float mean_r = z->cal_samples ? (z->cal_sum_roll / (float)z->cal_samples) : roll;
+            float mean_p = z->cal_samples ? (z->cal_sum_pitch / (float)z->cal_samples) : pitch;
+            z->zero_roll = clampf_val(mean_r, -40.0f, 40.0f);
+            z->zero_pitch = clampf_val(mean_p, -70.0f, 45.0f);
+            z->zero_valid = true;
+            z->rezero_pending = false;
+            z->calibrating = false;
+            z->cal_progress_pct = 100u;
+            z->cal_just_finished = true;
+            z->zero_toast_until_ms = now + 1000u;
+            z->last_tick_ms = now;
+        }
+        z->tilt_x = 0.0f;
+        z->tilt_y = 0.0f;
+        return;
+    }
     if (!z->zero_valid || z->rezero_pending) {
-        z->zero_roll = clampf_val(roll, -25.0f, 25.0f);
-        z->zero_pitch = clampf_val(pitch, -60.0f, 20.0f);
+        z->zero_roll = clampf_val(roll, -40.0f, 40.0f);
+        z->zero_pitch = clampf_val(pitch, -70.0f, 45.0f);
         z->zero_valid = true;
         z->rezero_pending = false;
-        if (!z->zero_toast_until_ms) z->zero_toast_until_ms = now + 1200u;
+        if (!z->zero_toast_until_ms) z->zero_toast_until_ms = now + 1000u;
     }
     float tx = clampf_val((roll - z->zero_roll) / 30.0f, -1.0f, 1.0f);
     float ty = clampf_val(-(pitch - z->zero_pitch) / 30.0f, -1.0f, 1.0f);
@@ -326,6 +417,16 @@ static bool maze_point_safe(float x, float y, const p_maze_layout_t *lay) {
 bool p_maze_step(p_maze_t *z, uint64_t now, p_maze_event_t *ev) {
     if (ev) *ev = P_MAZE_EV_NONE;
     if (!z->running || z->paused || z->cleared) return false;
+    if (z->cal_just_finished) {
+        z->cal_just_finished = false;
+        z->last_tick_ms = now;
+        if (ev) *ev = P_MAZE_EV_READY;
+        return true;
+    }
+    if (z->calibrating) {
+        z->last_tick_ms = now;
+        return true;
+    }
     if (now <= z->last_tick_ms) return false;
     uint32_t dt_ms = (uint32_t)(now - z->last_tick_ms);
     if (dt_ms < 16u) return false;

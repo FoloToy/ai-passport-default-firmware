@@ -20,17 +20,30 @@ static void navigation_and_long_release(void) {
  /* Tile 3 is now 重力迷宫 (P_MAZE); 新手教程 moved under 更多玩法 (row 2). */
  choose(&m,3); assert(m.page==P_MAZE && !m.maze.running && p_menu_count(&m)==3);
  choose(&m,1); assert(m.page==P_MAZE && m.maze.level==1);
- choose(&m,0); assert(m.page==P_MAZE && m.maze.running && m.cue_pending==P_CUE_START);
+ choose(&m,0); assert(m.page==P_MAZE && m.maze.running && !m.maze.calibrating && m.cue_pending==P_CUE_START);
  m.cue_pending=P_CUE_NONE;
- tap(&m,P_TOP); assert(m.maze.rezero_pending && m.cue_pending==P_CUE_START);
+ tap(&m,P_TOP); assert(m.maze.rezero_pending && m.maze.calibrating);
  m.cue_pending=P_CUE_NONE;
  tap(&m,P_BOTTOM); assert(m.maze.paused && p_menu_count(&m)==4);
  choose(&m,3); assert(m.page==P_HOME && m.focus==3);
  choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==7);
- choose(&m,2); assert(m.page==P_TUTORIAL && p_menu_count(&m)==1);
+ choose(&m,2); assert(m.page==P_IMU_CAL && m.sensor==P_SENSOR_STARTING && p_menu_count(&m)==1);
+ m.sensor=P_SENSOR_READY;
+ assert(p_menu_count(&m)==2 && m.imu_flat_cal.phase==P_CAL_IDLE);
+ /* Explicitly press Start Calibration (focus 0) after placing flat. */
+ choose(&m,0);
+ assert(m.imu_flat_cal.phase==P_CAL_SETTLING && p_menu_count(&m)==0);
+ const float flat_a[3]={0.02f,-0.01f,-1.0f}, flat_g[3]={8.0f,-5.0f,2.0f};
+ for(int i=0;i<180 && m.imu_flat_cal.phase!=P_CAL_DONE;i++){
+  p_model_imu_cal_sample(&m,flat_a,flat_g,0,0,true,now);
+  now+=20;
+ }
+ assert(m.imu_flat_cal.phase==P_CAL_DONE && m.imu_cal.valid && m.imu_cal_changed && p_menu_count(&m)==3);
+ choose(&m,0); assert(m.page==P_MORE && m.focus==2);
+ choose(&m,3); assert(m.page==P_TUTORIAL && p_menu_count(&m)==1);
  p_input(&m,P_OK,P_PRESS,now,0); p_input(&m,P_OK,P_LONG,now+900,0);
  assert(m.page==P_TUTORIAL); p_input(&m,P_OK,P_RELEASE,now+950,0);
- assert(m.page==P_TUTORIAL); now+=1000; choose(&m,0); assert(m.page==P_MORE && m.focus==2);
+ assert(m.page==P_TUTORIAL); now+=1000; choose(&m,0); assert(m.page==P_MORE && m.focus==3);
  choose(&m,0); assert(m.page==P_SETTINGS && p_menu_count(&m)==4);
  choose(&m,0); assert(m.volume_index==4 && m.dirty);
  choose(&m,0); assert(m.volume_index==0);
@@ -42,14 +55,13 @@ static void navigation_and_long_release(void) {
  choose(&m,2); assert(m.page==P_THEMES && m.theme==P_THEME_PINK);
  choose(&m,3); assert(m.page==P_MORE&&m.focus==1);
  /* Changing firmware asks once: confirm or go back, then only the way back. */
- choose(&m,3); assert(m.page==P_INSTALLER && !m.installer_confirmed && m.focus==0 && p_menu_count(&m)==2);
- choose(&m,1); assert(m.page==P_MORE && m.focus==3 && !m.installer_confirmed);
- choose(&m,3); choose(&m,0); assert(m.page==P_INSTALLER && m.installer_confirmed && p_menu_count(&m)==1);
+ choose(&m,4); assert(m.page==P_INSTALLER && !m.installer_confirmed && m.focus==0 && p_menu_count(&m)==2);
+ choose(&m,1); assert(m.page==P_MORE && m.focus==4 && !m.installer_confirmed);
+ choose(&m,4); choose(&m,0); assert(m.page==P_INSTALLER && m.installer_confirmed && p_menu_count(&m)==1);
  m.installer_failed=true;assert(p_menu_count(&m)==2);choose(&m,0);assert(!m.installer_failed && m.installer_confirmed);
- p_back(&m,now);assert(m.page==P_MORE&&m.focus==3);
- choose(&m,3);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
- choose(&m,4);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==4);
- choose(&m,5);assert(m.page==P_DOWNLOAD_APP && p_menu_count(&m)==1);choose(&m,0);assert(m.page==P_MORE&&m.focus==5);
+ p_back(&m,now);assert(m.page==P_MORE&&m.focus==4);
+ choose(&m,4);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
+ choose(&m,5);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==5);
  choose(&m,6); assert(m.page==P_HOME && m.focus==5);
  choose(&m,4); assert(m.page==P_PAD_PLAY && p_menu_count(&m)==1);
  choose(&m,0); assert(m.page==P_HOME && m.focus==4);
@@ -72,7 +84,10 @@ static void maze_onboarding_and_fortune(void) {
  p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(m.page==P_WELCOME&&!m.fortune.drawn);
  tap(&m,P_TOP);tap(&m,P_MIDDLE);assert(m.page==P_WELCOME);
  tap(&m,P_BOTTOM);
- assert(m.page==P_MAZE&&m.maze.running&&m.maze.level==0&&m.tutorial_seen&&m.dirty);
+ assert(m.page==P_IMU_CAL&&m.imu_cal_onboarding&&m.tutorial_seen&&m.dirty);
+ m.sensor=P_SENSOR_READY;
+ choose(&m,1); /* Skip onboarding calibration -> enters Maze onboarding */
+ assert(m.page==P_MAZE&&m.maze.running&&m.maze.level==0&&m.maze.onboarding);
  m.cue_pending=P_CUE_NONE;
  tap(&m,P_BOTTOM);assert(m.maze.paused);choose(&m,3);assert(m.page==P_HOME&&m.focus==3);
  choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial);
@@ -85,7 +100,7 @@ static void maze_onboarding_and_fortune(void) {
 static void silent_sensor_onboarding_home(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);
  assert(m.page==P_WELCOME);now=3405;tap(&m,P_BOTTOM);
- assert(m.page==P_MAZE && m.tutorial_seen);
+ assert(m.page==P_IMU_CAL && m.imu_cal_onboarding && m.tutorial_seen);
  m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==1);now=3410;tap(&m,P_BOTTOM);
  assert(m.page==P_HOME && m.focus==3);
  choose(&m,0);assert(!m.fortune.tutorial);choose(&m,0);assert(m.page==P_HOME);
@@ -113,7 +128,7 @@ static void standard_board(void) {
  p_boot_begin(&mo);p_boot_visible(&mo,0);now=500;tap(&mo,P_BOTTOM);assert(mo.page==P_BOOT);
  p_tick(&mo,3400);assert(mo.page==P_WELCOME);
  now=3410;tap(&mo,P_BOTTOM);
- assert(mo.page==P_MAZE&&mo.maze.running&&mo.sensor==P_SENSOR_STARTING);
+ assert(mo.page==P_IMU_CAL&&mo.imu_cal_onboarding&&mo.sensor==P_SENSOR_STARTING);
 }
 
 /* First boot finishes its logo even when a wake key is held. */
@@ -368,6 +383,17 @@ static void maze_onboarding_clear_to_tutorial(void) {
  p_model_t m;now=100;p_init(&m,0,0,384,now);p_boot_begin(&m);p_boot_visible(&m,now);now+=3300;p_tick(&m,now);
  assert(m.page==P_WELCOME);
  tap(&m,P_BOTTOM);
+ assert(m.page==P_IMU_CAL&&m.imu_cal_onboarding);
+ m.sensor=P_SENSOR_READY;
+ /* Complete onboarding flat calibration -> button 0 opens onboarding Gravity Maze! */
+ choose(&m,0);
+ const float cal_a[3]={0.0f,0.0f,-1.0f}, cal_g[3]={0.0f,0.0f,0.0f};
+ for(int i=0;i<180 && m.imu_flat_cal.phase!=P_CAL_DONE;i++){
+  p_model_imu_cal_sample(&m,cal_a,cal_g,0,0,true,now);
+  now+=20;
+ }
+ assert(m.imu_flat_cal.phase==P_CAL_DONE && m.imu_cal.valid && p_menu_count(&m)==2);
+ choose(&m,0);
  assert(m.page==P_MAZE&&m.maze.running&&m.maze.onboarding&&m.maze.level==0);
  m.sensor=P_SENSOR_READY;
  /* Clear level 1 during onboarding: button 0 advances while keeping onboarding active. */
@@ -387,8 +413,8 @@ static void maze_onboarding_clear_to_tutorial(void) {
  choose(&m,1);assert(m.page==P_HOME&&m.focus==3&&!m.tutorial_return_home);
  /* Entering Tutorial from More still returns to More. */
  choose(&m,5);assert(m.page==P_MORE);
- choose(&m,2);assert(m.page==P_TUTORIAL&&!m.tutorial_return_home);
- choose(&m,0);assert(m.page==P_MORE&&m.focus==2);
+ choose(&m,3);assert(m.page==P_TUTORIAL&&!m.tutorial_return_home);
+ choose(&m,0);assert(m.page==P_MORE&&m.focus==3);
 }
 
 int main(void) {

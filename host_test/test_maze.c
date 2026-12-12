@@ -69,19 +69,32 @@ static void verify_all_levels_solvable(void) {
     }
 }
 
+static void settle_maze_cal(p_maze_t *z, float roll, float pitch, uint64_t *now) {
+    bool got_ready = false;
+    for (int i = 0; i < 60 && !got_ready; i++) {
+        *now += 20;
+        p_maze_event_t ev = P_MAZE_EV_NONE;
+        p_maze_set_pose(z, roll, pitch, true, *now);
+        p_maze_step(z, *now, &ev);
+        if (ev == P_MAZE_EV_READY) got_ready = true;
+    }
+    assert(got_ready && !z->calibrating && z->zero_valid);
+}
+
 static void verify_physics_and_axes(void) {
     p_maze_t z = {0};
     uint64_t now = 1000;
+    p_maze_reset_all(&z);
     p_maze_start_level(&z, 0, now);
     float start_x = z.ball_x, start_y = z.ball_y;
+    /* Starts directly at calibrated physical horizontal level (0, 0) without auto-grabbing a crooked pose. */
+    assert(!z.calibrating && z.zero_valid && fabsf(z.zero_roll) < 0.01f && fabsf(z.zero_pitch) < 0.01f);
 
-    /* Handheld neutral posture (~30 deg tilted toward player) stays still. */
-    p_maze_set_pose(&z, 0.0f, -30.0f, true, now);
-    assert(z.zero_valid && fabsf(z.zero_pitch + 30.0f) < 0.01f);
+    /* Flat device stays still at start. */
     for (int i = 0; i < 10; i++) {
         now += 20;
         p_maze_event_t ev = P_MAZE_EV_NONE;
-        p_maze_set_pose(&z, 0.0f, -30.0f, true, now);
+        p_maze_set_pose(&z, 0.0f, 0.0f, true, now);
         assert(p_maze_step(&z, now, &ev));
     }
     assert(fabsf(z.ball_x - start_x) < 0.01f && fabsf(z.ball_y - start_y) < 0.01f);
@@ -90,7 +103,7 @@ static void verify_physics_and_axes(void) {
     for (int i = 0; i < 20; i++) {
         now += 20;
         p_maze_event_t ev = P_MAZE_EV_NONE;
-        p_maze_set_pose(&z, 18.0f, -30.0f, true, now);
+        p_maze_set_pose(&z, 18.0f, 0.0f, true, now);
         p_maze_step(&z, now, &ev);
     }
     assert(z.ball_x > start_x + 10.0f);
@@ -100,16 +113,21 @@ static void verify_physics_and_axes(void) {
     for (int i = 0; i < 40; i++) {
         now += 20;
         p_maze_event_t ev = P_MAZE_EV_NONE;
-        p_maze_set_pose(&z, 0.0f, 0.0f, true, now);
+        p_maze_set_pose(&z, 0.0f, 25.0f, true, now);
         p_maze_step(&z, now, &ev);
     }
     assert(z.ball_y <= mid_y && z.ball_y >= P_MAZE_CELL + P_MAZE_BALL_R - 0.1f);
 
-    /* Re-zero re-anchors neutral angle. */
+    /* Manual UP-key re-zero enters smooth hold-still calibration and re-anchors custom tilt. */
     p_maze_request_rezero(&z, now);
-    now += 20;
-    p_maze_set_pose(&z, 5.0f, -15.0f, true, now);
-    assert(fabsf(z.zero_roll - 5.0f) < 0.01f && fabsf(z.zero_pitch + 15.0f) < 0.01f);
+    assert(z.calibrating);
+    settle_maze_cal(&z, 5.0f, -15.0f, &now);
+    assert(fabsf(z.zero_roll - 5.0f) < 0.05f && fabsf(z.zero_pitch + 15.0f) < 0.05f);
+
+    /* Advancing to next level preserves calibrated zero without auto-grabbing button shake. */
+    p_maze_start_level(&z, 1, now);
+    assert(!z.calibrating && z.zero_valid);
+    assert(fabsf(z.zero_roll - 5.0f) < 0.05f && fabsf(z.zero_pitch + 15.0f) < 0.05f);
 }
 
 static void verify_trap_and_goal(void) {
@@ -118,6 +136,7 @@ static void verify_trap_and_goal(void) {
     p_maze_extract_layout(1, &lay);
     assert(lay.trap_count > 0);
     uint64_t now = 5000;
+    p_maze_reset_all(&z);
     p_maze_start_level(&z, 1, now);
     p_maze_set_pose(&z, 0.0f, 0.0f, true, now);
     assert(z.trail_len == 1);

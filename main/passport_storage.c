@@ -34,6 +34,8 @@ bool p_storage_load(p_model_t *m,uint64_t now) {
     active_slot=p_save_restore(m,slots,sizes[0],slots+P_SAVE_CAP,sizes[1],now,&sequence);
     uint8_t maze_buf[P_MAZE_SAVE_BYTES]; size_t maze_len=sizeof(maze_buf);
     if(nvs_get_blob(handle,"maze_v1",maze_buf,&maze_len)==ESP_OK) (void)p_maze_save_decode(&m->maze,maze_buf,maze_len);
+    uint8_t cal_buf[P_IMU_CAL_SAVE_BYTES]; size_t cal_len=sizeof(cal_buf);
+    if(nvs_get_blob(handle,"imu_cal_v1",cal_buf,&cal_len)==ESP_OK) (void)p_imu_cal_decode(&m->imu_cal,cal_buf,cal_len);
     free(slots);
     if(present&&active_slot<0){
         ESP_LOGW("passport_save","No valid current-catalog record; using defaults");
@@ -69,6 +71,22 @@ bool p_storage_save_maze(p_model_t *m) {
         if(nvs_get_blob(handle,"maze_v1",buf+P_MAZE_SAVE_BYTES,&read_size)==ESP_OK&&
            read_size==size&&memcmp(buf,buf+P_MAZE_SAVE_BYTES,size)==0){
             m->maze.save_dirty=false;ok=true;
+        }
+    }
+    return ok;
+}
+
+bool p_storage_save_imu_cal(p_model_t *m) {
+    if(!available||!m)return false;
+    uint8_t buf[P_IMU_CAL_SAVE_BYTES*2];
+    size_t size=p_imu_cal_encode(&m->imu_cal,buf,P_IMU_CAL_SAVE_BYTES);
+    if(!size)return false;
+    bool ok=false;
+    if(nvs_set_blob(handle,"imu_cal_v1",buf,size)==ESP_OK&&nvs_commit(handle)==ESP_OK){
+        size_t read_size=P_IMU_CAL_SAVE_BYTES;
+        if(nvs_get_blob(handle,"imu_cal_v1",buf+P_IMU_CAL_SAVE_BYTES,&read_size)==ESP_OK&&
+           read_size==size&&memcmp(buf,buf+P_IMU_CAL_SAVE_BYTES,size)==0){
+            m->imu_cal.save_dirty=false;ok=true;
         }
     }
     return ok;
