@@ -27,13 +27,15 @@ static void page(p_model_t *m,p_page_t target) {
  }
  m->face_armed=false;
  if(target==P_FORTUNE) {
-  p_fortune_reset(&m->fortune,m->page==P_BOOT&&!m->tutorial_seen);
+  p_fortune_reset(&m->fortune,false);
   m->sensor=sensor_on_entry(m);
  }
- if(m->page==P_FORTUNE && m->fortune.tutorial && target==P_HOME && !m->tutorial_seen) {
-  m->tutorial_seen=true;changed(m,true);
- }
- if(target==P_CONTROLLER || target==P_PAD_PLAY)m->sensor=sensor_on_entry(m);
+ if(target==P_CONTROLLER || target==P_PAD_PLAY || target==P_MAZE || target==P_IMU_CAL)m->sensor=sensor_on_entry(m);
+ if(target==P_MAZE)p_maze_reset_all(&m->maze);
+ else if(m->page==P_MAZE)m->maze.onboarding=false;
+ if(target==P_IMU_CAL)p_imu_flat_cal_reset(&m->imu_flat_cal,false);
+ else if(m->page==P_IMU_CAL)m->imu_cal_onboarding=false;
+ m->tutorial_return_home=false;
  if(target==P_PAD_PLAY || m->page==P_PAD_PLAY){
   m->pad=(p_pad_view_t){0};m->pad_calibrated=false;m->pad_exit_hint=false;m->pad_hold_since=0;m->pad_key_plus_one=0;m->pad_axes_valid=false;
  }
@@ -93,13 +95,27 @@ void p_boot_visible(p_model_t *m,uint64_t now) {
 static void boot_finish(p_model_t *m,uint64_t now) {
  m->boot_sound_pending=false;m->last_input_ms=now;
  for(unsigned i=0;i<3;i++)if(m->pressed[i])m->suppress_release[i]=true;
- page(m,onboarded(m)?P_HOME:P_FORTUNE);
+ /* A Motion board explains the shake first; the draw opens on the bottom key. */
+ page(m,onboarded(m)?P_HOME:P_WELCOME);
 }
 unsigned p_menu_count(const p_model_t *m) {
  switch(m->page) {
  case P_HOME:return 6;
  case P_CONTROLLER:case P_PAD_PLAY:return 1;
- case P_MORE:return 5;
+ case P_WELCOME:return 1;
+ case P_MORE:return 7;
+ case P_IMU_CAL:
+  if(m->standard_hw || m->sensor==P_SENSOR_MISSING || m->sensor==P_SENSOR_STARTING)return 1;
+  if(m->imu_flat_cal.phase==P_CAL_SETTLING || m->imu_flat_cal.phase==P_CAL_SAMPLING)return 0;
+  if(m->imu_flat_cal.phase==P_CAL_DONE)return m->imu_cal_onboarding?2:3;
+  if(m->imu_cal_onboarding)return 2;
+  return m->imu_cal.valid?3:2;
+ case P_MAZE:
+  if(m->standard_hw || m->sensor==P_SENSOR_MISSING)return 1;
+  if(!m->maze.running)return 3;
+  if(m->maze.cleared)return 2;
+  if(m->maze.paused)return 4;
+  return 0;
  case P_UPDATE:return m->installer_failed?2:1;
  case P_INSTALLER:return m->installer_failed||!m->installer_confirmed?2:1;
  case P_CARD:return 3;
@@ -116,7 +132,7 @@ unsigned p_menu_count(const p_model_t *m) {
  default:return 1;
  }
 }
-static const p_page_t more_pages[]={P_SETTINGS,P_THEMES,P_INSTALLER,P_UPDATE,P_HOME};
+static const p_page_t more_pages[]={P_SETTINGS,P_THEMES,P_IMU_CAL,P_TUTORIAL,P_INSTALLER,P_UPDATE,P_HOME};
 /* Leaving a "More" child lands on the row that opened it. */
 static void back_to_more(p_model_t *m) {
  p_page_t from=m->page;unsigned row=0;
@@ -127,9 +143,22 @@ void p_back(p_model_t *m,uint64_t now) {
  m->last_input_ms=now;
  switch(m->page) {
  case P_PAD_PLAY:case P_CONTROLLER:page(m,P_HOME);m->focus=4;break;
- case P_TUTORIAL:page(m,P_HOME);m->focus=3;break;
+ case P_MAZE:page(m,P_HOME);m->focus=3;break;
+ case P_TUTORIAL:if(m->tutorial_return_home)page(m,P_HOME);else back_to_more(m);break;
  case P_ALBUM:page(m,P_CARD);m->focus=1;break;
  case P_CARD_CONNECT:page(m,P_CARD);break;
+ case P_IMU_CAL:
+  if(m->imu_cal_onboarding){
+   if(m->standard_hw || m->sensor==P_SENSOR_MISSING){page(m,P_HOME);m->focus=3;}
+   else {
+    page(m,P_MAZE);
+    m->maze.onboarding=true;
+    p_maze_start_level(&m->maze,0,now);
+    m->cue_pending=P_CUE_START;
+    changed(m,false);
+   }
+  }else back_to_more(m);
+  break;
  case P_SETTINGS:case P_THEMES:case P_INSTALLER:case P_UPDATE:back_to_more(m);break;
  case P_CARD:case P_WORDS:case P_WORD_CARD:case P_WORD_STATS:page(m,P_HOME);break;
  case P_TIMER_FOCUS:m->timer_draft_focus_minutes=m->timer_edit_original;page(m,P_TIMER_SETTINGS);break;
@@ -167,11 +196,72 @@ static void select_item(p_model_t *m,uint64_t now) {
  unsigned focus=m->focus;
  switch(m->page) {
  case P_HOME: {
-  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_TUTORIAL,P_PAD_PLAY,P_MORE};
+  static const p_page_t destinations[]={P_FORTUNE,P_CARD,P_TIMER,P_MAZE,P_PAD_PLAY,P_MORE};
   page(m,destinations[focus]); break;
  }
  case P_CONTROLLER:p_back(m,now);break;
  case P_PAD_PLAY:p_back(m,now);break;
+ case P_WELCOME:
+  m->tutorial_seen=true;changed(m,true);
+  if(m->standard_hw){page(m,P_HOME);}
+  else if(!m->imu_cal.valid){
+   page(m,P_IMU_CAL);
+   m->imu_cal_onboarding=true;
+   changed(m,false);
+  }else {
+   page(m,P_MAZE);
+   m->maze.onboarding=true;
+   p_maze_start_level(&m->maze,0,now);
+   m->cue_pending=P_CUE_START;
+   changed(m,false);
+  }
+  break;
+ case P_MAZE:
+  if(m->standard_hw || m->sensor==P_SENSOR_MISSING){p_back(m,now);}
+  else if(!m->maze.running){
+   if(focus==0){p_maze_start_level(&m->maze,m->maze.level,now);m->cue_pending=P_CUE_START;changed(m,false);}
+   else if(focus==1){m->maze.level=(uint8_t)((m->maze.level+1u)%P_MAZE_LEVEL_COUNT);changed(m,false);}
+   else p_back(m,now);
+  }else if(m->maze.cleared){
+   if(focus==0){
+    uint8_t next=(uint8_t)((m->maze.level+1u)%P_MAZE_LEVEL_COUNT);
+    p_maze_start_level(&m->maze,next,now);m->cue_pending=P_CUE_START;changed(m,false);
+   }else if(m->maze.onboarding){
+    page(m,P_TUTORIAL);
+    m->tutorial_return_home=true;
+   }else p_back(m,now);
+  }else if(m->maze.paused){
+   if(focus==0){
+    m->maze.paused=false;m->maze.last_tick_ms=now;
+    if(m->maze.calibrating)p_maze_request_rezero(&m->maze,now);
+    changed(m,false);
+   }
+   else if(focus==1){p_maze_start_level(&m->maze,m->maze.level,now);m->cue_pending=P_CUE_START;changed(m,false);}
+   else if(focus==2){p_maze_request_rezero(&m->maze,now);m->maze.paused=false;m->maze.last_tick_ms=now;changed(m,false);}
+   else p_back(m,now);
+  }
+  break;
+ case P_IMU_CAL:
+  if(m->standard_hw || m->sensor==P_SENSOR_MISSING || m->sensor==P_SENSOR_STARTING){p_back(m,now);}
+  else if(m->imu_flat_cal.phase==P_CAL_IDLE){
+   if(focus==0){
+    p_imu_flat_cal_begin(&m->imu_flat_cal,now);
+    m->cue_pending=P_CUE_START;
+    changed(m,false);
+   }else if(!m->imu_cal_onboarding && m->imu_cal.valid && focus==1){
+    p_imu_cal_clear(&m->imu_cal);
+    m->imu_cal.save_dirty=true;
+    m->imu_cal_changed=true;
+    p_imu_flat_cal_reset(&m->imu_flat_cal,false);
+    m->focus=0;
+    m->cue_pending=P_CUE_START;
+    changed(m,false);
+   }else p_back(m,now);
+  }else if(m->imu_flat_cal.phase==P_CAL_DONE){
+   if(focus==1){p_imu_flat_cal_reset(&m->imu_flat_cal,false);m->focus=0;changed(m,false);}
+   else p_back(m,now);
+  }
+  break;
  case P_FORTUNE:
   if(m->fortune.revealed && focus==0){p_fortune_reset(&m->fortune,m->fortune.tutorial);changed(m,false);}
   else p_back(m,now);
@@ -357,6 +447,15 @@ void p_input(p_model_t *m,p_key_t key,p_event_t event,uint64_t now,uint32_t rand
    if((!m->pad.slot || m->pad.mode==PAD_COURT) && !abandoned)m->pad_key_plus_one=(uint8_t)key+1;
    return;
   }
+  if(m->page==P_MAZE && !m->standard_hw && m->sensor!=P_SENSOR_MISSING &&
+     m->maze.running && !m->maze.paused && !m->maze.cleared){
+   if(key==P_TOP){
+    p_maze_request_rezero(&m->maze,now);changed(m,false);
+   }else{
+    m->maze.paused=true;m->focus=0;changed(m,false);
+   }
+   return;
+  }
   unsigned count=p_menu_count(m);
   if(!count)return;
   if(key==P_UP) { m->focus=(uint8_t)((m->focus+count-1)%count); changed(m,false); }
@@ -462,6 +561,44 @@ int p_save_restore(p_model_t *m,const uint8_t *a,size_t a_len,const uint8_t *b,s
  return use_b?1:0;
 }
 
+void p_model_maze_pose(p_model_t *m,float roll,float pitch,bool valid,uint64_t now) {
+ if(m->page!=P_MAZE)return;
+ p_maze_set_pose(&m->maze,roll,pitch,valid,now);
+}
+void p_maze_tick(p_model_t *m,uint64_t now) {
+ if(m->page!=P_MAZE || m->standard_hw || m->sensor==P_SENSOR_MISSING)return;
+ p_maze_event_t ev=P_MAZE_EV_NONE;
+ bool was_trap=m->maze.trap_flash;
+ bool had_toast=m->maze.zero_toast_until_ms!=0 && now<m->maze.zero_toast_until_ms;
+ if(!p_maze_step(&m->maze,now,&ev))return;
+ if(ev==P_MAZE_EV_BUMP && !m->cue_pending)m->cue_pending=P_CUE_MAZE_BUMP;
+ else if(ev==P_MAZE_EV_READY){m->cue_pending=P_CUE_START;changed(m,false);}
+ else if(ev==P_MAZE_EV_TRAP){m->cue_pending=P_CUE_MAZE_TRAP;changed(m,false);}
+ else if(ev==P_MAZE_EV_CLEAR){m->cue_pending=P_CUE_MAZE_CLEAR;changed(m,false);}
+ else if(was_trap && !m->maze.trap_flash)changed(m,false);
+ else if(had_toast && now>=m->maze.zero_toast_until_ms){m->maze.zero_toast_until_ms=0;changed(m,false);}
+}
+void p_model_imu_cal_sample(p_model_t *m,const float raw_a[3],const float raw_g[3],
+                            float cal_roll,float cal_pitch,bool cal_valid,uint64_t now) {
+ if(!m || m->page!=P_IMU_CAL || m->standard_hw || m->sensor!=P_SENSOR_READY)return;
+ p_cal_phase_t prev_phase=m->imu_flat_cal.phase;
+ bool prev_moved=m->imu_flat_cal.moved_warning;
+ bool prev_flat=m->imu_flat_cal.not_flat_warning;
+ bool prev_err=m->imu_flat_cal.error_warning;
+ bool done=p_imu_flat_cal_sample(&m->imu_flat_cal,now,raw_a,raw_g,cal_roll,cal_pitch,cal_valid,&m->imu_cal);
+ if(done){
+  m->imu_cal_changed=true;
+  m->cue_pending=P_CUE_MAZE_CLEAR;
+  m->focus=0;
+  m->last_input_ms=now;
+  changed(m,false);
+ }else if(m->imu_flat_cal.phase!=prev_phase || m->imu_flat_cal.moved_warning!=prev_moved ||
+          m->imu_flat_cal.not_flat_warning!=prev_flat || m->imu_flat_cal.error_warning!=prev_err){
+  if(m->imu_flat_cal.phase==P_CAL_IDLE)m->focus=0;
+  if(m->imu_flat_cal.phase==P_CAL_SETTLING || m->imu_flat_cal.phase==P_CAL_SAMPLING)m->last_input_ms=now;
+  changed(m,false);
+ }
+}
 bool p_key_from_bsp_index(unsigned index,p_key_t *out){if(index>2||!out)return false;*out=(p_key_t)index;return true;}
 bool p_key_from_adc_mv(int millivolts,p_key_t *out){if(millivolts<0||millivolts>=1900||!out)return false;*out=millivolts<150?P_TOP:millivolts<447?P_MIDDLE:P_BOTTOM;return true;}
 void p_model_shake(p_model_t *m,unsigned active_ms,uint32_t random,uint64_t now) {

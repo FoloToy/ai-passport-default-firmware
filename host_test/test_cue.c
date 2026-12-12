@@ -10,7 +10,8 @@ int main(void) {
     assert(!p_cue_render(P_CUE_NONE,0,chunk,320));
     for(p_cue_t cue=P_CUE_DRAWN;cue<P_CUE_COUNT;cue++) {
         unsigned total=p_cue_samples(cue);
-        assert(total>=P_CUE_HZ*4/10 && total<=P_CUE_HZ);
+        unsigned min_samples=(cue>=P_CUE_MAZE_BUMP)?(P_CUE_HZ/25):(P_CUE_HZ*4/10);
+        assert(total>=min_samples && total<=P_CUE_HZ);
         int16_t *whole=malloc(total*sizeof *whole);
         assert(whole && p_cue_render(cue,0,whole,total+50)==total);
         int peak=0;

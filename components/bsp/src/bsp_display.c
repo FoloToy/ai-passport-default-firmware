@@ -123,15 +123,17 @@ esp_err_t bsp_display_init(void) {
     e = esp_lcd_new_panel_st7789(s_io, &dev, &s_panel);
     if (e != ESP_OK) { ESP_LOGE(TAG, "面板创建失败: %s", esp_err_to_name(e)); return e; }
 
-    // rst=-1 时走 SWRESET。热交接时跳过:SWRESET 会关显示,沿用的旧画面会黑一下。
-    if (!s_adopted) esp_lcd_panel_reset(s_panel);
-    esp_lcd_panel_init(s_panel);    // SLPOUT / COLMOD / RAMCTRL
+    // 热交接时面板已点亮且配置完好,跳过 SWRESET/SLPOUT/厂商重初始化以避免闪黑和 100ms 停顿。
+    if (!s_adopted) {
+        esp_lcd_panel_reset(s_panel);
+        esp_lcd_panel_init(s_panel);    // SLPOUT / COLMOD / RAMCTRL
 
-    for (size_t i = 0; i < sizeof(ST7789P3_CMDS) / sizeof(ST7789P3_CMDS[0]); i++) {
-        const st_init_cmd_t *c = &ST7789P3_CMDS[i];
-        esp_err_t r = esp_lcd_panel_io_tx_param(s_io, c->cmd, c->data, c->len);
-        if (r != ESP_OK) ESP_LOGE(TAG, "厂商初始化命令 0x%02X 失败: %s", c->cmd, esp_err_to_name(r));
-        if (c->delay_ms) vTaskDelay(pdMS_TO_TICKS(c->delay_ms));
+        for (size_t i = 0; i < sizeof(ST7789P3_CMDS) / sizeof(ST7789P3_CMDS[0]); i++) {
+            const st_init_cmd_t *c = &ST7789P3_CMDS[i];
+            esp_err_t r = esp_lcd_panel_io_tx_param(s_io, c->cmd, c->data, c->len);
+            if (r != ESP_OK) ESP_LOGE(TAG, "厂商初始化命令 0x%02X 失败: %s", c->cmd, esp_err_to_name(r));
+            if (c->delay_ms) vTaskDelay(pdMS_TO_TICKS(c->delay_ms));
+        }
     }
 
     esp_lcd_panel_invert_color(s_panel, BSP_LCD_INVERT_COLOR);   // 0x21 / 0x20
@@ -180,7 +182,17 @@ bool bsp_display_adopt(void) {
     ESP_LOGI(TAG, "画面交接检查 reset=%d dig_hold=0x%08lx pad_hold=0x%08lx iso=0x%08lx", (int)esp_reset_reason(),
              (unsigned long)REG_READ(RTC_CNTL_DIG_PAD_HOLD_REG), (unsigned long)REG_READ(RTC_CNTL_PAD_HOLD_REG),
              (unsigned long)REG_READ(RTC_CNTL_DIG_ISO_REG));
-    if (!gpio_ll_is_digital_io_hold(&GPIO, BSP_LCD_BL)) { ESP_LOGW(TAG, "未检测到画面交接锁定,按冷启动初始化"); return false; }
+    bool bl_held = gpio_ll_is_digital_io_hold(&GPIO, BSP_LCD_BL);
+    bool bus_held = gpio_ll_is_digital_io_hold(&GPIO, BSP_LCD_SCLK) &&
+                    gpio_ll_is_digital_io_hold(&GPIO, BSP_LCD_MOSI);
+    if (!bl_held && !bus_held) { ESP_LOGW(TAG, "未检测到画面交接锁定,按冷启动初始化"); return false; }
+    if (!bl_held) {
+        gpio_set_level(BSP_LCD_BL, 1);
+        gpio_config_t bl = { .pin_bit_mask = 1ULL << BSP_LCD_BL, .mode = GPIO_MODE_OUTPUT };
+        (void)gpio_config(&bl);
+        gpio_set_level(BSP_LCD_BL, 1);
+        gpio_hold_en(BSP_LCD_BL);
+    }
     // CS 先以普通 GPIO 输出高电平,再释放总线引脚,面板不会把悬空电平当成命令。
     gpio_set_level(BSP_LCD_CS, 1);
     gpio_config_t cs = { .pin_bit_mask = 1ULL << BSP_LCD_CS, .mode = GPIO_MODE_OUTPUT };

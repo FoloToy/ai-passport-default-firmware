@@ -17,12 +17,33 @@ static void navigation_and_long_release(void) {
  assert(m.volume_index==5 && m.brightness_index==1 && p_menu_count(&m)==6);
  tap(&m,P_UP); assert(m.focus==5); tap(&m,P_DOWN); assert(m.focus==0);
  p_input(&m,P_OK,P_RELEASE,now,0); assert(m.page==P_HOME);
- /* The home tutorial is one QR page; a long press there is not a hidden exit. */
+ /* Tile 3 is now 重力迷宫 (P_MAZE); 新手教程 moved under 更多玩法 (row 2). */
+ choose(&m,3); assert(m.page==P_MAZE && !m.maze.running && p_menu_count(&m)==3);
+ choose(&m,1); assert(m.page==P_MAZE && m.maze.level==1);
+ choose(&m,0); assert(m.page==P_MAZE && m.maze.running && !m.maze.calibrating && m.cue_pending==P_CUE_START);
+ m.cue_pending=P_CUE_NONE;
+ tap(&m,P_TOP); assert(m.maze.rezero_pending && m.maze.calibrating);
+ m.cue_pending=P_CUE_NONE;
+ tap(&m,P_BOTTOM); assert(m.maze.paused && p_menu_count(&m)==4);
+ choose(&m,3); assert(m.page==P_HOME && m.focus==3);
+ choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==7);
+ choose(&m,2); assert(m.page==P_IMU_CAL && m.sensor==P_SENSOR_STARTING && p_menu_count(&m)==1);
+ m.sensor=P_SENSOR_READY;
+ assert(p_menu_count(&m)==2 && m.imu_flat_cal.phase==P_CAL_IDLE);
+ /* Explicitly press Start Calibration (focus 0) after placing flat. */
+ choose(&m,0);
+ assert(m.imu_flat_cal.phase==P_CAL_SETTLING && p_menu_count(&m)==0);
+ const float flat_a[3]={0.02f,-0.01f,-1.0f}, flat_g[3]={8.0f,-5.0f,2.0f};
+ for(int i=0;i<180 && m.imu_flat_cal.phase!=P_CAL_DONE;i++){
+  p_model_imu_cal_sample(&m,flat_a,flat_g,0,0,true,now);
+  now+=20;
+ }
+ assert(m.imu_flat_cal.phase==P_CAL_DONE && m.imu_cal.valid && m.imu_cal_changed && p_menu_count(&m)==3);
+ choose(&m,0); assert(m.page==P_MORE && m.focus==2);
  choose(&m,3); assert(m.page==P_TUTORIAL && p_menu_count(&m)==1);
  p_input(&m,P_OK,P_PRESS,now,0); p_input(&m,P_OK,P_LONG,now+900,0);
  assert(m.page==P_TUTORIAL); p_input(&m,P_OK,P_RELEASE,now+950,0);
- assert(m.page==P_TUTORIAL); now+=1000;choose(&m,0);assert(m.page==P_HOME&&m.focus==3);
- choose(&m,5); assert(m.page==P_MORE && p_menu_count(&m)==5);
+ assert(m.page==P_TUTORIAL); now+=1000; choose(&m,0); assert(m.page==P_MORE && m.focus==3);
  choose(&m,0); assert(m.page==P_SETTINGS && p_menu_count(&m)==4);
  choose(&m,0); assert(m.volume_index==4 && m.dirty);
  choose(&m,0); assert(m.volume_index==0);
@@ -34,14 +55,14 @@ static void navigation_and_long_release(void) {
  choose(&m,2); assert(m.page==P_THEMES && m.theme==P_THEME_PINK);
  choose(&m,3); assert(m.page==P_MORE&&m.focus==1);
  /* Changing firmware asks once: confirm or go back, then only the way back. */
- choose(&m,2); assert(m.page==P_INSTALLER && !m.installer_confirmed && m.focus==0 && p_menu_count(&m)==2);
- choose(&m,1); assert(m.page==P_MORE && m.focus==2 && !m.installer_confirmed);
- choose(&m,2); choose(&m,0); assert(m.page==P_INSTALLER && m.installer_confirmed && p_menu_count(&m)==1);
+ choose(&m,4); assert(m.page==P_INSTALLER && !m.installer_confirmed && m.focus==0 && p_menu_count(&m)==2);
+ choose(&m,1); assert(m.page==P_MORE && m.focus==4 && !m.installer_confirmed);
+ choose(&m,4); choose(&m,0); assert(m.page==P_INSTALLER && m.installer_confirmed && p_menu_count(&m)==1);
  m.installer_failed=true;assert(p_menu_count(&m)==2);choose(&m,0);assert(!m.installer_failed && m.installer_confirmed);
- p_back(&m,now);assert(m.page==P_MORE&&m.focus==2);
- choose(&m,2);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
- choose(&m,3);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==3);
- choose(&m,4); assert(m.page==P_HOME && m.focus==5);
+ p_back(&m,now);assert(m.page==P_MORE&&m.focus==4);
+ choose(&m,4);assert(m.page==P_INSTALLER && !m.installer_confirmed);p_back(&m,now);
+ choose(&m,5);assert(m.page==P_UPDATE && p_menu_count(&m)==1);p_back(&m,now);assert(m.page==P_MORE&&m.focus==5);
+ choose(&m,6); assert(m.page==P_HOME && m.focus==5);
  choose(&m,4); assert(m.page==P_PAD_PLAY && p_menu_count(&m)==1);
  choose(&m,0); assert(m.page==P_HOME && m.focus==4);
 }
@@ -57,31 +78,36 @@ static void draw_slip(p_model_t *m,unsigned active_ms,uint32_t random) {
  p_tick(m,at+P_FORTUNE_DRAW_MS-1);assert(!m->fortune.revealed);
  now=at+P_FORTUNE_DRAW_MS;p_tick(m,now);assert(m->fortune.revealed&&m->focus==0&&p_menu_count(m)>=1);
 }
-static void fortune_onboarding(void) {
+static void maze_onboarding_and_fortune(void) {
  p_model_t m;now=100;p_init(&m,0,0,384,now);p_boot_begin(&m);p_boot_visible(&m,now);now+=3300;p_tick(&m,now);
- assert(m.page==P_FORTUNE&&m.fortune.tutorial);p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn);
- assert(p_menu_count(&m)==0);tap(&m,P_BOTTOM);assert(m.page==P_FORTUNE);
- m.sensor=P_SENSOR_READY;p_model_shake(&m,800,0,now);now+=10000;p_tick(&m,now);assert(m.fortune.progress_ms==800);
- assert(!m.tutorial_seen);draw_slip(&m,P_FORTUNE_TARGET_MS-800,UINT32_MAX);assert(m.fortune.index==114&&m.tutorial_seen&&m.dirty);
- choose(&m,0);assert(m.fortune.tutorial&&!m.fortune.revealed&&!m.fortune.drawn);draw_slip(&m,P_FORTUNE_TARGET_MS,UINT32_MAX);assert(m.fortune.index<114);
- choose(&m,1);choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial);
+ assert(m.page==P_WELCOME&&p_menu_count(&m)==1&&!m.tutorial_seen);
+ p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(m.page==P_WELCOME&&!m.fortune.drawn);
+ tap(&m,P_TOP);tap(&m,P_MIDDLE);assert(m.page==P_WELCOME);
+ tap(&m,P_BOTTOM);
+ assert(m.page==P_IMU_CAL&&m.imu_cal_onboarding&&m.tutorial_seen&&m.dirty);
+ m.sensor=P_SENSOR_READY;
+ choose(&m,1); /* Skip onboarding calibration -> enters Maze onboarding */
+ assert(m.page==P_MAZE&&m.maze.running&&m.maze.level==0&&m.maze.onboarding);
+ m.cue_pending=P_CUE_NONE;
+ tap(&m,P_BOTTOM);assert(m.maze.paused);choose(&m,3);assert(m.page==P_HOME&&m.focus==3);
+ choose(&m,0);assert(m.page==P_FORTUNE&&!m.fortune.tutorial);
  m.sensor=P_SENSOR_READY;draw_slip(&m,P_FORTUNE_TARGET_MS,UINT32_MAX);assert(m.fortune.index==383);
  uint8_t buf[P_SAVE_CAP];size_t len=p_save_encode(&m,7,now,buf,sizeof buf);p_model_t next; p_init(&next,0,0,384,0);
  assert(p_save_decode(&next,buf,len,0,NULL)&&next.tutorial_seen);p_boot_begin(&next);p_boot_visible(&next,100);p_tick(&next,3400);assert(next.page==P_HOME);
 }
 
-/* A Motion board whose sensor does not answer on first boot still reaches home. */
+/* A Motion board whose sensor is missing on first boot reaches home cleanly from Maze. */
 static void silent_sensor_onboarding_home(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_boot_begin(&m);p_boot_visible(&m,0);p_tick(&m,3400);
- assert(m.page==P_FORTUNE && m.fortune.tutorial);
- m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==0);now=3410;p_tick(&m,now);tap(&m,P_BOTTOM);
- p_tick(&m,6409);assert(m.page==P_FORTUNE);p_tick(&m,6410);now=6411;
- assert(m.page==P_HOME && m.tutorial_seen);
+ assert(m.page==P_WELCOME);now=3405;tap(&m,P_BOTTOM);
+ assert(m.page==P_IMU_CAL && m.imu_cal_onboarding && m.tutorial_seen);
+ m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==1);now=3410;tap(&m,P_BOTTOM);
+ assert(m.page==P_HOME && m.focus==3);
  choose(&m,0);assert(!m.fortune.tutorial);choose(&m,0);assert(m.page==P_HOME);
  choose(&m,4);m.sensor=P_SENSOR_MISSING;assert(p_menu_count(&m)==1);choose(&m,0);assert(m.page==P_HOME);
 }
 
-/* A standard Passport (no QMI8658A) running this firmware: no shake onboarding,
+/* A standard Passport (no QMI8658A) running this firmware: no shake/maze onboarding,
  * a skippable logo, and Motion-only pages that never wait for a sensor. */
 static void standard_board(void) {
  p_model_t m;p_init(&m,0,0,384,0);p_model_hardware(&m,false);assert(m.standard_hw&&m.sensor==P_SENSOR_MISSING);
@@ -91,6 +117,8 @@ static void standard_board(void) {
  p_model_shake(&m,P_FORTUNE_TARGET_MS,0,now);assert(!m.fortune.drawn&&!m.fortune.progress_ms);
  p_tick(&m,now+10000);now+=10000;assert(m.page==P_FORTUNE);
  choose(&m,0);assert(m.page==P_HOME&&m.focus==0);
+ choose(&m,3);assert(m.page==P_MAZE&&m.sensor==P_SENSOR_MISSING&&p_menu_count(&m)==1);
+ choose(&m,0);assert(m.page==P_HOME&&m.focus==3);
  choose(&m,4);assert(m.page==P_PAD_PLAY&&m.sensor==P_SENSOR_MISSING&&p_menu_count(&m)==1);
  choose(&m,0);assert(m.page==P_HOME&&m.focus==4);
  choose(&m,2);assert(m.page==P_TIMER&&m.sensor==P_SENSOR_MISSING);
@@ -98,7 +126,9 @@ static void standard_board(void) {
  now=500;tap(&s,P_BOTTOM);assert(s.page==P_HOME);
  p_model_t mo;p_init(&mo,0,0,384,0);p_model_hardware(&mo,true);assert(!mo.standard_hw);
  p_boot_begin(&mo);p_boot_visible(&mo,0);now=500;tap(&mo,P_BOTTOM);assert(mo.page==P_BOOT);
- p_tick(&mo,3400);assert(mo.page==P_FORTUNE&&mo.fortune.tutorial&&mo.sensor==P_SENSOR_STARTING);
+ p_tick(&mo,3400);assert(mo.page==P_WELCOME);
+ now=3410;tap(&mo,P_BOTTOM);
+ assert(mo.page==P_IMU_CAL&&mo.imu_cal_onboarding&&mo.sensor==P_SENSOR_STARTING);
 }
 
 /* First boot finishes its logo even when a wake key is held. */
@@ -163,7 +193,7 @@ static void boot_first_frame_and_skip(void) {
  p_boot_visible(&m,100000);assert(m.boot_sound_pending);
  m.boot_sound_pending=false;p_boot_visible(&m,100050);assert(!m.boot_sound_pending);
  p_tick(&m,103299);assert(m.page==P_BOOT);
- p_tick(&m,103300);assert(m.page==P_FORTUNE);
+ p_tick(&m,103300);assert(m.page==P_WELCOME);
  for(unsigned key=0;key<3;key++) {
   init(&m,3);m.tutorial_seen=true;p_boot_begin(&m);p_boot_visible(&m,100);
   p_input(&m,(p_key_t)key,P_PRESS,120,4);
@@ -349,9 +379,47 @@ static void timer_face_down(void) {
  choose(&m,2);assert(m.page==P_HOME&&!m.face_seen&&!m.face_down);
 }
 
+static void maze_onboarding_clear_to_tutorial(void) {
+ p_model_t m;now=100;p_init(&m,0,0,384,now);p_boot_begin(&m);p_boot_visible(&m,now);now+=3300;p_tick(&m,now);
+ assert(m.page==P_WELCOME);
+ tap(&m,P_BOTTOM);
+ assert(m.page==P_IMU_CAL&&m.imu_cal_onboarding);
+ m.sensor=P_SENSOR_READY;
+ /* Complete onboarding flat calibration -> button 0 opens onboarding Gravity Maze! */
+ choose(&m,0);
+ const float cal_a[3]={0.0f,0.0f,-1.0f}, cal_g[3]={0.0f,0.0f,0.0f};
+ for(int i=0;i<180 && m.imu_flat_cal.phase!=P_CAL_DONE;i++){
+  p_model_imu_cal_sample(&m,cal_a,cal_g,0,0,true,now);
+  now+=20;
+ }
+ assert(m.imu_flat_cal.phase==P_CAL_DONE && m.imu_cal.valid && p_menu_count(&m)==2);
+ choose(&m,0);
+ assert(m.page==P_MAZE&&m.maze.running&&m.maze.onboarding&&m.maze.level==0);
+ m.sensor=P_SENSOR_READY;
+ /* Clear level 1 during onboarding: button 0 advances while keeping onboarding active. */
+ m.maze.cleared=true;m.focus=0;assert(p_menu_count(&m)==2);
+ choose(&m,0);
+ assert(m.page==P_MAZE&&m.maze.running&&!m.maze.cleared&&m.maze.level==1&&m.maze.onboarding);
+ /* Clear level 2 during onboarding: button 1 opens tutorial QR, exiting tutorial goes Home. */
+ m.maze.cleared=true;m.focus=0;assert(p_menu_count(&m)==2);
+ choose(&m,1);
+ assert(m.page==P_TUTORIAL&&!m.maze.onboarding&&m.tutorial_return_home&&p_menu_count(&m)==1);
+ choose(&m,0);
+ assert(m.page==P_HOME&&m.focus==0&&!m.tutorial_return_home);
+ /* Entering Gravity Maze from Home: onboarding is false; button 1 after clear goes back to Home. */
+ choose(&m,3);assert(m.page==P_MAZE&&!m.maze.running&&!m.maze.onboarding);
+ choose(&m,0);assert(m.page==P_MAZE&&m.maze.running&&!m.maze.onboarding);
+ m.maze.cleared=true;m.focus=0;assert(p_menu_count(&m)==2);
+ choose(&m,1);assert(m.page==P_HOME&&m.focus==3&&!m.tutorial_return_home);
+ /* Entering Tutorial from More still returns to More. */
+ choose(&m,5);assert(m.page==P_MORE);
+ choose(&m,3);assert(m.page==P_TUTORIAL&&!m.tutorial_return_home);
+ choose(&m,0);assert(m.page==P_MORE&&m.focus==3);
+}
+
 int main(void) {
- complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); fortune_onboarding();silent_sensor_onboarding_home();standard_board();
+ complete_answer_catalog_and_timer_bounds();physical_mapping_and_editable_timer();card_album_navigation();navigation_and_long_release(); maze_onboarding_and_fortune();maze_onboarding_clear_to_tutorial();silent_sensor_onboarding_home();standard_board();
  timer_background_pause_alarm(); sleep_wake_and_large_time(); alarm_during_held_press();
  boot_first_frame_and_skip();controller_navigation_and_keys();controller_linked_zone();timer_face_down();
- puts("model: 14 behavioral groups passed"); return 0;
+ puts("model: 15 behavioral groups passed"); return 0;
 }

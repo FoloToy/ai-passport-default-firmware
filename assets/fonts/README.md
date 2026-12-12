@@ -1,7 +1,7 @@
-# 原生文楷字库
+# 原生思源黑体字库
 
-字体来源为 LXGW WenKai Medium v1.522；保留原始TTF与 `LXGW-v1.522-OFL.txt`。
-衍生字体名称 Passport Text，继续遵守OFL 1.1，不使用原字体保留名称冒充原版。
+字体来源为 Source Han Sans SC Medium v2.005（思源黑体，与 Android 默认 Noto Sans CJK 同源）；保留原始 OTF 与 `SourceHanSansSC-v2.005-OFL.txt`。
+衍生字体名称 Passport Sans，继续遵守 OFL 1.1，不使用原字体保留名称冒充原版。
 
 当前生产规划：
 

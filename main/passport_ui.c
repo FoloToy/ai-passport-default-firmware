@@ -1,6 +1,7 @@
 #include "passport_ui.h"
 #include "passport_content.h"
 #include "passport_card.h"
+#include "passport_pad_zh.h"
 #include "passport_art.h"
 #include "passport_motion_art.h"
 #include "passport_theme_art.h"
@@ -57,6 +58,14 @@ static unsigned last_fortune_stage,shown_hint;
 static int stick_from,stick_to,shown_stick_y,shown_open,stick_mouth;
 static unsigned drawn_focus,shown_jar_ms;
 static p_sensor_status_t drawn_sensor;
+static lv_obj_t *maze_ball,*maze_tilt_dot,*maze_time_lbl,*maze_cal_fill;
+static bool maze_active,maze_drawn_trap;
+static int16_t maze_drawn_bx,maze_drawn_by,maze_drawn_dx,maze_drawn_dy,maze_drawn_cal_w;
+static uint32_t maze_drawn_tenths;
+static lv_obj_t *cal_bubble,*cal_bar_fill;
+static bool cal_active;
+static int16_t cal_drawn_bx,cal_drawn_by,cal_drawn_bar_w;
+static uint32_t cal_drawn_col;
 
 static lv_obj_t *box_in(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,int radius) {
     lv_obj_t *o=lv_obj_create(parent);
@@ -121,6 +130,12 @@ static void cut_frame(int x,int y,int w,int h,uint32_t color,int width) {
     const lv_point_precise_t p[]={{7,0},{w-8,0},{w-1,7},{w-1,h-8},{w-8,h-1},{7,h-1},{0,h-8},{0,7},{7,0}};
     stroke(x,y,p,9,color,width);
 }
+static void outer_frame(void) {
+    lv_obj_t *o=box(4,4,232,312,BG,30);
+    lv_obj_set_style_bg_opa(o,LV_OPA_TRANSP,0);
+    lv_obj_set_style_border_color(o,lv_color_hex(CYAN),0);
+    lv_obj_set_style_border_width(o,1,0);
+}
 static void slashes(int x,int y,uint32_t color) {
     if(simple_theme())return;
     for(int i=0;i<3;i++){
@@ -128,8 +143,8 @@ static void slashes(int x,int y,uint32_t color) {
     }
 }
 static void footer(const char *s) {
-    text(12,295,216,s,&p_font_16,MUTED,LV_TEXT_ALIGN_CENTER);
-    if(!simple_theme()){box(8,302,2,6,LIME,0);box(230,302,2,6,LIME,0);}
+    text(12,294,216,s,&p_font_16,MUTED,LV_TEXT_ALIGN_CENTER);
+    if(!simple_theme()){box(14,300,2,6,LIME,0);box(224,300,2,6,LIME,0);}
 }
 static void panel(int x,int y,int w,int h,bool selected) {
     if(simple_theme()){
@@ -155,36 +170,34 @@ static void panel(int x,int y,int w,int h,bool selected) {
  * Before the first reading only the empty outline is shown, never a dash. */
 static void battery_status(int value) {
     bool valid=value>=0&&value<=100;
-    lv_obj_t *body=box(190,9,33,15,BG,0);
+    lv_obj_t *body=box(184,10,33,15,BG,0);
     lv_obj_set_style_radius(body,2,0);
     lv_obj_set_style_border_width(body,2,0);
     lv_obj_set_style_border_color(body,lv_color_hex(INK),0);
     lv_obj_set_style_border_opa(body,LV_OPA_COVER,0);
-    box(223,13,4,7,INK,0);
+    box(217,14,4,7,INK,0);
     uint32_t charge=simple_theme()?(ui_theme==P_THEME_PINK?0x2f9b57:0xa4ef57):LIME;
     if(last_charging){
         const lv_point_precise_t bolt[]={{9,0},{2,6},{9,6},{2,12}};
-        stroke(201,10,bolt,4,charge,3);return;
+        stroke(195,11,bolt,4,charge,3);return;
     }
     if(!valid)return;
     bool low=value<=20;
     int lit=low?1:(value+24)/25;
     uint32_t full=simple_theme()?0xa4ef57:LIME;
-    for(int i=0;i<4;i++) box(194+i*7,13,5,7,i<lit?(low?0xff3b30:full):LINE,0);
+    for(int i=0;i<4;i++) box(188+i*7,14,5,7,i<lit?(low?0xff3b30:full):LINE,0);
 }
 static void header(const char *title,int battery) {
     if(simple_theme()){
-        text(14,7,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:0x9de1ad,LV_TEXT_ALIGN_LEFT);
-        battery_status(battery);box(14,30,212,1,LINE,0);
+        text(22,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:0x9de1ad,LV_TEXT_ALIGN_LEFT);
+        battery_status(battery);box(14,31,212,1,LINE,0);
         text(17,37,206,title,&p_font_24,INK,LV_TEXT_ALIGN_CENTER);return;
     }
-    cut_frame(4,4,232,313,CYAN,1);
-    const lv_point_precise_t top[]={{0,7},{7,0},{20,0}};stroke(4,4,top,3,CYAN,2);
+    outer_frame();
     const lv_point_precise_t rail[]={{7,0},{7,34},{0,41}};stroke(228,237,rail,3,PINK,2);
-    const lv_point_precise_t base[]={{0,0},{35,0},{40,5},{65,5}};stroke(144,311,base,4,PINK,2);
-    text(19,6,154,"AI PASSPORT",&p_font_16,CYAN,LV_TEXT_ALIGN_LEFT);
+    text(24,8,146,"AI PASSPORT",&p_font_16,CYAN,LV_TEXT_ALIGN_LEFT);
     battery_status(battery);
-    const lv_point_precise_t divider[]={{0,3},{8,3},{12,0},{216,0},{224,5}};stroke(8,27,divider,5,CYAN,1);
+    const lv_point_precise_t divider[]={{0,3},{8,3},{12,0},{216,0},{224,5}};stroke(8,28,divider,5,CYAN,1);
     const lv_font_t *title_font=&p_font_24;
     text(17,36,206,title,title_font,INK,LV_TEXT_ALIGN_CENTER);
     if(strlen(title)<=12){slashes(15,47,PINK);slashes(211,47,PINK);}
@@ -200,16 +213,18 @@ static void button_at(int x,int y,int w,int h,bool selected,const char *label,bo
     }else cut_frame(x,y,w,h,0x4880a3,1);
     if(!simple_theme()&&!centered&&selected)box(x+7,y+6,3,h-12,0x006477,0);
     int pad=centered?3:15;
-    int label_height=p_font_20.line_height;
+    lv_point_t lsz;lv_text_get_size(&lsz,label,&p_font_20,0,2,w-pad-(centered?3:5),LV_TEXT_FLAG_NONE);
+    const lv_font_t *bf=(!strchr(label,'\n')&&lsz.y>p_font_20.line_height+4)?&p_font_16:&p_font_20;
+    int label_height=bf->line_height;
     if(strchr(label,'\n'))label_height=2*label_height+2;
-    lv_obj_t *label_obj=text(x+pad,y+(h-label_height)/2,w-pad-(centered?3:5),label,&p_font_20,selected?SELECTED_INK:INK,centered?LV_TEXT_ALIGN_CENTER:LV_TEXT_ALIGN_LEFT);
+    lv_obj_t *label_obj=text(x+pad,y+(h-label_height)/2,w-pad-(centered?3:5),label,bf,selected?SELECTED_INK:INK,centered?LV_TEXT_ALIGN_CENTER:LV_TEXT_ALIGN_LEFT);
     if(action_count<12){actions[action_count].label=label_obj;actions[action_count].top=y;actions[action_count++].height=h;}
 }
 static void row(unsigned i,unsigned focus,int y,int h,const char *label){button_at(17,y,206,h,i==focus,label,false);}
 static void nav_hint(void){footer("上中切换 · 下键确认");}
 static void compact_header(const char *title,bool back,bool linked) {
-    if(!simple_theme())cut_frame(4,4,232,313,CYAN,1);
-    text(18,7,160,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
+    if(!simple_theme())outer_frame();
+    text(24,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
     battery_status(last_battery);
     if(linked)text(14,40,67,"已连接",&p_font_20,CYAN,LV_TEXT_ALIGN_LEFT);
     else button_at(14,35,64,32,back,"返回",true);
@@ -242,16 +257,36 @@ static void controller_mark(int x,int y,uint32_t color,uint32_t detail) {
     stroke(x,y,body,9,color,2);stroke(x,y,lcd,5,detail,2);stroke(x,y,key,2,color,2);
     stroke(x,y,wave1,3,detail,2);stroke(x,y,wave2,2,color,2);
 }
-/* Shake (0) and controller (4) need the QMI8658A; a standard board shows them
- * dimmed and the footer says why, instead of hiding entries users read about. */
-static bool motion_tile(const p_model_t *m,unsigned i){return m->standard_hw && (i==0||i==4);}
+/* Maze + ball mark for Cyberpunk home tile and sensor status screens. */
+static void maze_mark(int x,int y,bool dim) {
+    uint32_t wall=dim?MUTED:CYAN,ball=dim?MUTED:PINK,goal=dim?MUTED:LIME;
+    lv_obj_t *f=box(x,y,40,36,BG,5);
+    lv_obj_set_style_border_width(f,2,0);
+    lv_obj_set_style_border_color(f,lv_color_hex(wall),0);
+    box(x+2,y+16,16,2,wall,0);
+    box(x+16,y+8,2,10,wall,0);
+    box(x+26,y+2,2,17,wall,0);
+    box(x+14,y+25,13,2,wall,0);
+    box(x+6,y+6,7,7,ball,4);
+    lv_obj_t *g=box(x+27,y+22,8,8,BG,4);
+    lv_obj_set_style_border_width(g,2,0);
+    lv_obj_set_style_border_color(g,lv_color_hex(goal),0);
+}
+/* Shake (0), Maze (3) and controller (4) need the QMI8658A; a standard board
+ * shows them dimmed and the footer says why. */
+static bool motion_tile(const p_model_t *m,unsigned i){return m->standard_hw && (i==0||i==3||i==4);}
 static void home(const p_model_t *m,int battery,uint64_t now) {
     header(m->standard_hw?"即刻开玩":"Motion Play",battery);
-    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,40,44,PINK);theme_icon(P_ICON_STAR,188,44,PINK);}
-    const char *names[]={"摇一摇抽签","名片相册","番茄钟","新手教程","体感手柄","更多玩法"};
+    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,30,44,PINK);theme_icon(P_ICON_STAR,198,44,PINK);}
+    const char *names[]={"灵感摇签","名片相册","番茄钟","重力迷宫","体感手柄","更多玩法"};
     const lv_image_dsc_t *icons[]={NULL,&p_art_nav_card,&p_art_nav_timer,
-        &p_art_open_book_64,NULL,&p_art_nav_video};
-    static const unsigned symbols[]={0,P_ICON_PHOTO,P_ICON_TOMATO,P_ICON_BOOK,0,P_ICON_MORE};
+        NULL,NULL,&p_art_nav_video};
+    static const unsigned symbols[]={0,P_ICON_PHOTO,P_ICON_TOMATO,P_ICON_MAZE,0,P_ICON_MORE};
+    const lv_font_t *nf=&p_font_20;
+    for(unsigned i=0;i<6;i++){
+        lv_point_t nsz;lv_text_get_size(&nsz,names[i],&p_font_20,0,2,102,LV_TEXT_FLAG_NONE);
+        if(nsz.y>p_font_20.line_height+4){nf=&p_font_16;break;}
+    }
     for(unsigned i=0;i<6;i++){
         int x=13+(int)(i%2)*110,y=simple_theme()?72+(int)(i/2)*73:67+(int)(i/2)*75;
         bool selected=i==m->focus;
@@ -264,11 +299,12 @@ static void home(const p_model_t *m,int battery,uint64_t now) {
             else {fortune_art=art(x+32,y+2,&p_fortune_icon[ui_theme]);if(dim)lv_obj_set_style_image_opa(fortune_art,LV_OPA_40,0);}
         }else {
             if(i==4)controller_mark(x+32,y+5,dim?MUTED:CYAN,dim?MUTED:PINK);
+            else if(i==3)maze_mark(x+32,y+5,dim);
             else if(i)art(x+20,y-2,icons[i]);
             else {fortune_art=art(x+32,y+3,&p_fortune_icon[ui_theme]);if(dim)lv_obj_set_style_image_opa(fortune_art,LV_OPA_40,0);}
             panel(x,y,104,72,selected);
         }
-        text(x+1,y+(simple_theme()?45:47),102,names[i],&p_font_20,simple_theme()&&selected?SELECTED_INK:dim?MUTED:INK,LV_TEXT_ALIGN_CENTER);
+        text(x+1,y+(simple_theme()?45:47)+(nf==&p_font_16?2:0),102,names[i],nf,simple_theme()&&selected?SELECTED_INK:dim?MUTED:INK,LV_TEXT_ALIGN_CENTER);
     }
     const char *hint=motion_tile(m,m->focus)?"此项需要 Motion 版":"上中切换 · 下键确认";
     if(m->storage_error)footer("进度暂未保存");
@@ -277,10 +313,35 @@ static void home(const p_model_t *m,int battery,uint64_t now) {
         snprintf(hint,sizeof(hint),"%s %02u:%02u · 下键进入",m->phase==P_FOCUS?"专注中":"休息中",s/60,s%60);
         footer(hint);
     }else if(simple_theme()){
-        box(13,293,214,24,ui_theme==P_THEME_GREEN?0x183b2a:0xefdaeb,9);
-        text(26,295,188,hint,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
-        if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,14,299,PINK);theme_icon(P_ICON_STAR,214,299,PINK);}
+        box(18,292,204,24,ui_theme==P_THEME_GREEN?0x183b2a:0xefdaeb,12);
+        text(33,295,174,hint,&p_font_16,INK,LV_TEXT_ALIGN_CENTER);
+        if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,23,298,PINK);theme_icon(P_ICON_STAR,205,298,PINK);}
     }else footer(hint);
+}
+
+static void welcome(const p_model_t *m,int battery) {
+    (void)m;
+    header("欢迎体验",battery);
+    if(ui_theme==P_THEME_PINK){theme_icon(P_ICON_STAR,30,44,PINK);theme_icon(P_ICON_STAR,198,44,PINK);}
+    lv_obj_t *card_bg=box(44,72,152,98,PALE,10);
+    lv_obj_set_style_border_width(card_bg,2,0);
+    lv_obj_set_style_border_color(card_bg,lv_color_hex(CYAN),0);
+    box(56,102,64,6,CYAN,2);
+    box(114,82,6,26,CYAN,2);
+    box(144,102,40,6,CYAN,2);
+    box(84,132,78,6,CYAN,2);
+    box(122,132,6,26,CYAN,2);
+    box(64,83,12,12,PINK,6);
+    lv_obj_t *trap=box(100,146,12,12,0x05070e,6);
+    lv_obj_set_style_border_width(trap,2,0);
+    lv_obj_set_style_border_color(trap,lv_color_hex(PINK),0);
+    lv_obj_t *goal=box(164,142,16,16,BG,8);
+    lv_obj_set_style_border_width(goal,2,0);
+    lv_obj_set_style_border_color(goal,lv_color_hex(LIME),0);
+    box(169,147,6,6,LIME,3);
+    text(14,182,212,"倾斜机身滚动小球，\n避开陷阱到达终点",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    button_at(17,246,206,40,true,"开始游戏",true);
+    footer("点击右侧最下方按钮");
 }
 
 /* Shown when the shake or controller page has no sensor. A standard board is
@@ -337,7 +398,7 @@ static void fortune(const p_model_t *m,uint64_t now) {
     bool result=m->fortune.revealed;
     bool drawn=m->fortune.drawn && !result;
     bool onboarding=m->fortune.tutorial;
-    const char *title=result?"幸运签":"摇一摇抽签";
+    const char *title=result?"幸运签":"灵感摇签";
     if(onboarding)header(title,last_battery);
     else compact_title(title,(!result&&!drawn)||m->focus==1);
     if(result) {
@@ -424,15 +485,15 @@ static bool describe_image(const p_card_image_t *im,lv_image_dsc_t *d) {
     d->data_size=(uint32_t)im->bytes;d->data=im->pixels;return true;
 }
 static const char *sync_state(void){
-    return card_info.decoding?"正在处理照片":card_info.receiving?"正在接收":card_info.error?"同步未成功":card_info.connected?"手机已连接":card_info.ble_ready?"小程序可连接":"蓝牙未就绪";
+    return card_info.decoding?"正在处理照片":card_info.receiving?"正在接收":card_info.error?"同步未成功":card_info.connected?"手机已连接":card_info.ble_ready?"蓝牙可连接":"蓝牙未就绪";
 }
 /* The original card's status, portrait, copy and dock are independent of the
  * surrounding game's branded header. The return control is always top left. */
 static void card_heading(const char *title,bool back){
-    button_at(12,8,62,32,back,"返回",true);
-    if(title)text(77,9,107,title,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    button_at(16,10,62,32,back,"返回",true);
+    if(title)text(81,11,100,title,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
     if(!title)battery_status(last_battery);
-    box(12,45,216,1,LINE,0);
+    box(12,46,216,1,LINE,0);
 }
 static void card(const p_model_t *m) {
     card_heading(NULL,m->focus==2);
@@ -472,7 +533,11 @@ static void card_code(int y){
     box(22,y,196,192,0xffffff,0);
     char link[P_CARD_LINK_CAP];
     bool encoded=false;
-    if(p_card_binding_url(link,sizeof link)){
+    if(!p_card_binding_url(link,sizeof link)){
+        if(card_info.sn[0])snprintf(link,sizeof link,"https://ai-passport.folotoy.cn/ai-passport/?s=%.24s",card_info.sn);
+        else snprintf(link,sizeof link,"https://ai-passport.folotoy.cn/ai-passport/");
+    }
+    if(link[0]){
         lv_obj_t *qr=lv_qrcode_create(root);
         lv_qrcode_set_size(qr,188);
         lv_qrcode_set_quiet_zone(qr,true);
@@ -481,20 +546,20 @@ static void card_code(int y){
         encoded=lv_qrcode_update(qr,link,(uint32_t)strlen(link))==LV_RESULT_OK;
         if(encoded)lv_obj_set_pos(qr,26,y+2);else lv_obj_delete(qr);
     }
-    /* Devices without valid factory binding data open the actual official mini program. */
+    /* Last-resort fallback only if QR allocation fails. */
     if(!encoded)art(24,y,&p_art_minicode);
 }
 static void card_connect(const p_model_t *m){
     card_heading("修改名片",!m->card_connection_dialog);
     if(!m->card_connection_dialog){
         card_code(50);
-        center(249,"扫描二维码，\n连接小程序，\n修改名片信息。",&p_font_20,INK);
+        text(24,252,192,"扫描二维码，\n用 APP/小程序\n修改名片信息。",&p_font_16,INK,LV_TEXT_ALIGN_CENTER);
     }
     if(m->card_connection_dialog){
         /* Opaque dialog avoids translucent full-screen layers on the C3. */
         box(12,88,216,174,BG,simple_theme()?corner_radius():0);
         cut_frame(12,88,216,174,CYAN,2);
-        text(20,106,200,"小程序已连接",&p_font_24,INK,LV_TEXT_ALIGN_CENTER);
+        text(20,106,200,"已连接",&p_font_24,INK,LV_TEXT_ALIGN_CENTER);
         button_at(28,151,184,39,m->focus==0,"返回名片",true);
         button_at(28,205,184,39,m->focus==1,"取消",true);
     }
@@ -505,14 +570,14 @@ static void album(const p_model_t *m){
       if(describe_image(&photo,&photo_dsc)){
         photo_lease=photo.generation;
         art((240-(int)photo.width)/2,(320-(int)photo.height)/2,&photo_dsc);
-        if(m->album_controls_visible)button_at(9,9,65,32,true,"返回",true);
+        if(m->album_controls_visible)button_at(16,12,64,32,true,"返回",true);
         return;
       } else p_card_photo_release(photo.generation);
     }
     card_heading("电子相册",true);
     card_code(50);
-    center(249,"目前没有照片",&p_font_20,INK);
-    text(4,274,232,"扫描二维码，连接小程序\n传输照片。",&p_font_20,CYAN,LV_TEXT_ALIGN_CENTER);
+    center(250,"目前没有照片",&p_font_20,INK);
+    text(24,274,192,"扫码连接 APP/小程序\n传输照片",&p_font_16,CYAN,LV_TEXT_ALIGN_CENTER);
 }
 static void timer(const p_model_t *m,uint64_t now) {
     compact_title(m->timer_state==P_TIMER_RUNNING?(m->phase==P_FOCUS?"正在专注":"正在休息"):m->timer_state==P_TIMER_PAUSED?"计时暂停":"番茄钟",m->focus==3);
@@ -701,13 +766,15 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
     /* Keys lie on the right edge when upright: rotation 1 puts them at the bottom. */
     int strip=keys<0?0:r&1?44:72;
     int x0=14+(r==2?strip:0),x1=w-14-(r==0?strip:0),y0=8+(r==3?strip:0),y1=h-8-(r==1?strip:0);
-    char title[24];snprintf(title,sizeof title,"P%u · 体感手柄",v->slot);
-    clip_line(x0,y0,x1-x0,v->has_screen?v->screen.line[0]:title,&p_font_20,CYAN);
+    char title[24],line0[48],line1[48],line2[48];
+    snprintf(title,sizeof title,"P%u · 体感手柄",v->slot);
+    clip_line(x0,y0,x1-x0,v->has_screen?p_pad_zh_text(v->screen.line[0],line0,sizeof line0):title,&p_font_20,CYAN);
     int top=y0+28;
     if(v->has_screen){
-        const char *value=v->screen.line[1];bool digits=value[0]&&strspn(value,"0123456789 :.-/")==strlen(value);
+        const char *value=p_pad_zh_text(v->screen.line[1],line1,sizeof line1);
+        bool digits=value[0]&&strspn(value,"0123456789 :.-/")==strlen(value);
         clip_line(x0,top,x1-x0,value,digits?&p_font_24:&p_font_20,INK);
-        clip_line(x0,top+30,x1-x0,v->screen.line[2],&p_font_20,MUTED);top+=60;
+        clip_line(x0,top+30,x1-x0,p_pad_zh_text(v->screen.line[2],line2,sizeof line2),&p_font_20,MUTED);top+=60;
     }
     int row_h=rows?(y1-top)/rows:0;if(row_h>40)row_h=40;
     int caption=76,content=x0+caption+8,content_w=x1-content;
@@ -716,8 +783,9 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
         widget_fill[i]=widget_number[i]=NULL;
         if(wd->type==PAD_W_KEYS||wd->type==PAD_W_GUARD)continue;
         int y=top+(int)row_i++*row_h;
-        if(wd->type==PAD_W_TEXT){clip_line(x0,y+(row_h-24)/2,x1-x0,wd->label,&p_font_20,wd->range?INK:MUTED);continue;}
-        clip_line(x0,y+(row_h-24)/2,caption,wd->label,&p_font_20,MUTED);
+        char wlabel[48];p_pad_zh_text(wd->label,wlabel,sizeof wlabel);
+        if(wd->type==PAD_W_TEXT){clip_line(x0,y+(row_h-24)/2,x1-x0,wlabel,&p_font_20,wd->range?INK:MUTED);continue;}
+        clip_line(x0,y+(row_h-24)/2,caption,wlabel,&p_font_20,MUTED);
         if(wd->type==PAD_W_NUMBER){widget_number[i]=clip_line(content,y+(row_h-28)/2,content_w,"--",&p_font_24,INK);continue;}
         lv_obj_t *track=box(content,y+(row_h-10)/2,content_w,10,LINE,5);widget_track[i]=content_w;
         if(wd->type==PAD_W_BAR)box_in(track,content_w/2-1,0,2,10,MUTED,0);
@@ -725,7 +793,7 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
     }
     widget_cell[0]=NULL;
     if(keys>=0){
-        char labels[PAD_LABEL_MAX+1];snprintf(labels,sizeof labels,"%s",l->widget[keys].label);
+        char labels[48];p_pad_zh_text(l->widget[keys].label,labels,sizeof labels);
         const char *part[3]={labels,"",""};char *rest=labels;
         for(unsigned k=1;k<3&&rest;k++){char *bar=strchr(rest,'|');if(bar){*bar='\0';part[k]=rest=bar+1;}else rest=NULL;}
         for(unsigned k=0;k<3;k++){
@@ -741,12 +809,13 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
     }
     widget_guard=NULL;widget_guard_shown=false;widget_guard_count=0;
     if(widget_guard_index>=0){
+        char guard_label[48];p_pad_zh_text(l->widget[widget_guard_index].label,guard_label,sizeof guard_label);
         widget_guard=box(x0,h/2-34,x1-x0,68,PINK,10);
         lv_obj_t *t=lv_label_create(widget_guard);lv_obj_remove_style_all(t);
         lv_obj_set_style_text_font(t,&p_font_20,0);lv_obj_set_style_text_color(t,lv_color_hex(BG),0);
         lv_obj_set_style_text_align(t,LV_TEXT_ALIGN_CENTER,0);lv_label_set_long_mode(t,LV_LABEL_LONG_MODE_CLIP);
         lv_obj_set_pos(t,0,22);lv_obj_set_size(t,x1-x0,p_font_20.line_height);
-        lv_label_set_text(t,l->widget[widget_guard_index].label);
+        lv_label_set_text(t,guard_label);
         lv_obj_add_flag(widget_guard,LV_OBJ_FLAG_HIDDEN);
     }
     widget_tick(m);
@@ -756,6 +825,301 @@ static void widget_screen(const p_model_t *m,uint64_t now) {
 /* One generic controller. Before a page connects it only explains how to find it.
  * A linked zone page without a game gets the keys for choosing one; once a game
  * claims the pad everything shown comes from the page, or a neutral mode summary. */
+static void maze_tick_ui(const p_model_t *m,uint64_t now) {
+    if(!maze_active)return;
+    if(maze_ball){
+        int16_t bx=(int16_t)(P_MAZE_ORIGIN_X + (int)lroundf(m->maze.ball_x) - 5);
+        int16_t by=(int16_t)(P_MAZE_ORIGIN_Y + (int)lroundf(m->maze.ball_y) - 5);
+        if(bx!=maze_drawn_bx || by!=maze_drawn_by){
+            maze_drawn_bx=bx;maze_drawn_by=by;
+            lv_obj_set_pos(maze_ball,bx,by);
+        }
+        if(m->maze.trap_flash!=maze_drawn_trap){
+            maze_drawn_trap=m->maze.trap_flash;
+            lv_obj_set_style_bg_color(maze_ball,lv_color_hex(maze_drawn_trap?PINK:(simple_theme()?INK:CYAN)),0);
+        }
+    }
+    if(maze_tilt_dot){
+        int16_t dx=(int16_t)(160 + (int)lroundf(m->maze.tilt_x * 6.0f));
+        int16_t dy=(int16_t)(18 + (int)lroundf(m->maze.tilt_y * 6.0f));
+        if(dx!=maze_drawn_dx || dy!=maze_drawn_dy){
+            maze_drawn_dx=dx;maze_drawn_dy=dy;
+            lv_obj_set_pos(maze_tilt_dot,dx,dy);
+        }
+    }
+    if(maze_time_lbl){
+        uint32_t tenths=m->maze.level_ms/100u;
+        if(tenths!=maze_drawn_tenths){
+            maze_drawn_tenths=tenths;
+            char tbuf[16];
+            snprintf(tbuf,sizeof tbuf,"%u.%us",(unsigned)(tenths/10u),(unsigned)(tenths%10u));
+            lv_label_set_text(maze_time_lbl,tbuf);
+        }
+    }
+    if(maze_cal_fill){
+        int16_t cw=(int16_t)((152u * (unsigned)m->maze.cal_progress_pct) / 100u);
+        if(cw!=maze_drawn_cal_w){
+            maze_drawn_cal_w=cw;
+            lv_obj_set_width(maze_cal_fill,cw);
+        }
+    }
+    (void)now;
+}
+static void maze_game(const p_model_t *m,uint64_t now) {
+    if(m->standard_hw || m->sensor==P_SENSOR_MISSING){
+        bool standard=m->standard_hw;
+        compact_title("重力迷宫",true);
+        maze_mark(100,92,standard);
+        center(144,standard?motion_needed:sensor_silent,&p_font_24,standard?CYAN:PINK);
+        text(6,184,228,standard?no_sensor:sensor_retry,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        if(standard)center(218,"其他功能都能正常使用",&p_font_16,MUTED);
+        footer("下键返回");
+        return;
+    }
+    if(m->sensor==P_SENSOR_STARTING && !m->maze.running){
+        compact_title("重力迷宫",true);
+        center(146,"正在检测体感",&p_font_24,INK);
+        footer("下键返回");
+        return;
+    }
+    if(!m->maze.running){
+        compact_title("重力迷宫",m->focus==2);
+        maze_mark(100,82,false);
+        char title_buf[48],best_buf[48],lvl_buf[32];
+        snprintf(title_buf,sizeof title_buf,"第 %u 关 · %s",
+                 (unsigned)(m->maze.level+1u),p_maze_title(m->maze.level,false));
+        center(124,title_buf,&p_font_20,INK);
+        uint32_t best=m->maze.best_ms[m->maze.level];
+        if(best){
+            uint32_t bt=best/100u;
+            snprintf(best_buf,sizeof best_buf,"最快纪录 %u.%us",(unsigned)(bt/10u),(unsigned)(bt%10u));
+            center(150,best_buf,&p_font_16,CYAN);
+        }else center(150,"倾斜控制 · 避开陷阱到终点",&p_font_16,MUTED);
+        row(0,m->focus,180,38,"开始游戏");
+        snprintf(lvl_buf,sizeof lvl_buf,"选择关卡  %u / %u",
+                 (unsigned)(m->maze.level+1u),(unsigned)P_MAZE_LEVEL_COUNT);
+        row(1,m->focus,226,38,lvl_buf);
+        nav_hint();
+        return;
+    }
+    if(!simple_theme())outer_frame();
+    char lbuf[20],tbuf[16];
+    snprintf(lbuf,sizeof lbuf,"L%u/%u",(unsigned)(m->maze.level+1u),(unsigned)P_MAZE_LEVEL_COUNT);
+    text(20,10,60,lbuf,&p_font_20,CYAN,LV_TEXT_ALIGN_LEFT);
+    uint32_t tenths=m->maze.level_ms/100u;
+    snprintf(tbuf,sizeof tbuf,"%u.%us",(unsigned)(tenths/10u),(unsigned)(tenths%10u));
+    maze_time_lbl=text(76,10,70,tbuf,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+    lv_obj_t *gauge=box(152,10,20,20,PALE,10);
+    lv_obj_set_style_border_width(gauge,1,0);
+    lv_obj_set_style_border_color(gauge,lv_color_hex(LINE),0);
+    maze_tilt_dot=box(160,18,4,4,PINK,2);
+    battery_status(last_battery);
+    if(m->maze.zero_toast_until_ms && now<m->maze.zero_toast_until_ms){
+        lv_obj_t *toast=box(58,8,124,24,CYAN,6);
+        lv_obj_t *tl=lv_label_create(toast);lv_obj_remove_style_all(tl);
+        lv_obj_set_style_text_font(tl,&p_font_16,0);
+        lv_obj_set_style_text_color(tl,lv_color_hex(SELECTED_INK),0);
+        lv_obj_set_style_text_align(tl,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_pos(tl,0,4);lv_obj_set_width(tl,124);
+        lv_label_set_text(tl,"水平已校准");
+    }
+
+    lv_obj_t *arena=box(P_MAZE_ORIGIN_X-1,P_MAZE_ORIGIN_Y-1,P_MAZE_W+2,P_MAZE_H+2,simple_theme()?PALE:0x0a1322,4);
+    lv_obj_set_style_border_width(arena,1,0);
+    lv_obj_set_style_border_color(arena,lv_color_hex(LINE),0);
+
+    p_maze_layout_t lay;
+    p_maze_extract_layout(m->maze.level,&lay);
+    uint32_t wall_col=simple_theme()?(ui_theme==P_THEME_GREEN?0x429b6e:0xc85c94):0x226a8f;
+    for(uint8_t i=0;i<lay.wall_count;i++){
+        box(P_MAZE_ORIGIN_X+lay.walls[i].x,P_MAZE_ORIGIN_Y+lay.walls[i].y,lay.walls[i].w,lay.walls[i].h,wall_col,1);
+    }
+    for(uint8_t i=0;i<lay.trap_count;i++){
+        lv_obj_t *tr=box(P_MAZE_ORIGIN_X+(int)lroundf(lay.traps[i].x)-6,P_MAZE_ORIGIN_Y+(int)lroundf(lay.traps[i].y)-6,12,12,0x05070e,6);
+        lv_obj_set_style_border_width(tr,2,0);
+        lv_obj_set_style_border_color(tr,lv_color_hex(PINK),0);
+    }
+    for(uint8_t i=0;i<lay.bumper_count;i++){
+        lv_obj_t *bm=box(P_MAZE_ORIGIN_X+(int)lroundf(lay.bumpers[i].x)-5,P_MAZE_ORIGIN_Y+(int)lroundf(lay.bumpers[i].y)-5,10,10,CYAN,5);
+        lv_obj_set_style_border_width(bm,2,0);
+        lv_obj_set_style_border_color(bm,lv_color_hex(LIME),0);
+    }
+    lv_obj_t *gl=box(P_MAZE_ORIGIN_X+(int)lroundf(lay.goal.x)-7,P_MAZE_ORIGIN_Y+(int)lroundf(lay.goal.y)-7,14,14,BG,7);
+    lv_obj_set_style_border_width(gl,2,0);
+    lv_obj_set_style_border_color(gl,lv_color_hex(LIME),0);
+    box(P_MAZE_ORIGIN_X+(int)lroundf(lay.goal.x)-2,P_MAZE_ORIGIN_Y+(int)lroundf(lay.goal.y)-2,4,4,LIME,2);
+
+    if(m->maze.paused || m->maze.cleared){
+        lv_obj_t *ov=box(16,66,208,214,BG,12);
+        lv_obj_set_style_border_width(ov,2,0);
+        lv_obj_set_style_border_color(ov,lv_color_hex(m->maze.cleared?LIME:CYAN),0);
+        if(m->maze.cleared){
+            bool final_lvl=m->maze.level+1u>=P_MAZE_LEVEL_COUNT;
+            center(82,final_lvl?"全部通关！":"过关啦！",&p_font_24,LIME);
+            char info[48];
+            snprintf(info,sizeof info,m->maze.new_best?"用时 %u.%us · 新纪录":"用时 %u.%us",
+                     (unsigned)(tenths/10u),(unsigned)(tenths%10u));
+            center(120,info,&p_font_20,INK);
+            button_at(28,162,184,38,m->focus==0,final_lvl?"再玩一轮":"下一关",true);
+            button_at(28,212,184,38,m->focus==1,m->maze.onboarding?"AI PASSPORT 新手教程":"返回首页",true);
+        }else{
+            center(76,"已暂停",&p_font_20,CYAN);
+            button_at(28,108,184,32,m->focus==0,"继续游戏",true);
+            button_at(28,146,184,32,m->focus==1,"重玩本关",true);
+            button_at(28,184,184,32,m->focus==2,"校准水平",true);
+            button_at(28,222,184,32,m->focus==3,"返回首页",true);
+        }
+        nav_hint();
+        return;
+    }
+
+    int16_t bx=(int16_t)(P_MAZE_ORIGIN_X+(int)lroundf(m->maze.ball_x)-5);
+    int16_t by=(int16_t)(P_MAZE_ORIGIN_Y+(int)lroundf(m->maze.ball_y)-5);
+    maze_ball=box(bx,by,10,10,m->maze.trap_flash?PINK:(simple_theme()?INK:CYAN),5);
+    box_in(maze_ball,2,2,3,3,0xffffff,2);
+    if(m->maze.calibrating){
+        lv_obj_t *cb=box(28,126,184,64,BG,10);
+        lv_obj_set_style_border_width(cb,2,0);
+        lv_obj_set_style_border_color(cb,lv_color_hex(CYAN),0);
+        center(137,m->maze.cal_from_start?"稳住握姿 · 准备开球":"稳住握姿 · 正在校零",&p_font_16,INK);
+        lv_obj_t *track=box(44,166,152,10,LINE,5);
+        int16_t cw=(int16_t)((152u * (unsigned)m->maze.cal_progress_pct) / 100u);
+        maze_cal_fill=box_in(track,0,0,cw,10,CYAN,5);
+        maze_drawn_cal_w=cw;
+    }
+    maze_active=true;
+    maze_drawn_bx=bx;maze_drawn_by=by;
+    maze_drawn_dx=160+(int16_t)lroundf(m->maze.tilt_x*6.0f);
+    maze_drawn_dy=18+(int16_t)lroundf(m->maze.tilt_y*6.0f);
+    lv_obj_set_pos(maze_tilt_dot,maze_drawn_dx,maze_drawn_dy);
+    maze_drawn_tenths=tenths;maze_drawn_trap=m->maze.trap_flash;
+    footer(m->maze.calibrating?"请稳住机身，马上开始":"上键校零 · 下键暂停");
+}
+static void imu_cal_tick_ui(const p_model_t *m) {
+    if(!cal_active)return;
+    if(cal_bubble){
+        int16_t bx=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_x * 28.0f));
+        int16_t by=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_y * 28.0f));
+        if(bx!=cal_drawn_bx || by!=cal_drawn_by){
+            cal_drawn_bx=bx;cal_drawn_by=by;
+            lv_obj_set_pos(cal_bubble,bx,by);
+        }
+        bool centered=hypotf(m->imu_flat_cal.bubble_x,m->imu_flat_cal.bubble_y)<=0.35f;
+        uint32_t col=(m->imu_flat_cal.phase==P_CAL_DONE || centered)?LIME:
+                     (m->imu_flat_cal.phase==P_CAL_SAMPLING || m->imu_flat_cal.phase==P_CAL_SETTLING)?CYAN:PINK;
+        if(col!=cal_drawn_col){
+            cal_drawn_col=col;
+            lv_obj_set_style_bg_color(cal_bubble,lv_color_hex(col),0);
+        }
+    }
+    if(cal_bar_fill){
+        int16_t bw=(int16_t)((176u * (unsigned)m->imu_flat_cal.progress_pct) / 100u);
+        if(bw!=cal_drawn_bar_w){
+            cal_drawn_bar_w=bw;
+            lv_obj_set_width(cal_bar_fill,bw);
+        }
+    }
+}
+static void imu_cal_page(const p_model_t *m) {
+    if(m->standard_hw || m->sensor==P_SENSOR_MISSING){
+        bool standard=m->standard_hw;
+        compact_title("体感校准",true);
+        lv_obj_t *ring=box(88,88,64,64,PALE,32);
+        lv_obj_set_style_border_width(ring,2,0);
+        lv_obj_set_style_border_color(ring,lv_color_hex(LINE),0);
+        box(115,115,10,10,standard?MUTED:PINK,5);
+        center(164,standard?motion_needed:sensor_silent,&p_font_24,standard?CYAN:PINK);
+        text(6,202,228,standard?no_sensor:sensor_retry,&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        if(standard)center(236,"其他功能都能正常使用",&p_font_16,MUTED);
+        footer("下键返回");
+        return;
+    }
+    if(m->sensor==P_SENSOR_STARTING){
+        compact_title("体感校准",true);
+        center(146,"正在检测体感",&p_font_24,INK);
+        footer("下键返回");
+        return;
+    }
+    p_cal_phase_t ph=m->imu_flat_cal.phase;
+    bool onboard=m->imu_cal_onboarding;
+    bool busy=(ph==P_CAL_SETTLING || ph==P_CAL_SAMPLING);
+    bool back_sel=false;
+    if(!busy){
+        if(onboard)back_sel=(ph==P_CAL_IDLE && m->focus==1);
+        else back_sel=(ph==P_CAL_DONE)?(m->focus==2):(m->imu_cal.valid?(m->focus==2):(m->focus==1));
+    }
+    if(onboard){
+        if(!simple_theme())outer_frame();
+        text(24,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
+        battery_status(last_battery);
+        if(ph==P_CAL_IDLE)button_at(14,35,64,32,back_sel,"跳过",true);
+        text(85,34,137,"体感校准",&p_font_24,INK,LV_TEXT_ALIGN_RIGHT);
+        box(17,70,205,1,LINE,0);
+    }else if(busy){
+        if(!simple_theme())outer_frame();
+        text(24,8,146,"AI PASSPORT",&p_font_16,ui_theme==P_THEME_PINK?INK:ui_theme==P_THEME_GREEN?0x9de1ad:CYAN,LV_TEXT_ALIGN_LEFT);
+        battery_status(last_battery);
+        text(85,34,137,"体感校准",&p_font_24,INK,LV_TEXT_ALIGN_RIGHT);
+        box(17,70,205,1,LINE,0);
+    }else{
+        compact_title("体感校准",back_sel);
+    }
+    uint32_t ring_col=ph==P_CAL_DONE?LIME:busy?CYAN:LINE;
+    lv_obj_t *ring=box(78,78,84,84,PALE,42);
+    lv_obj_set_style_border_width(ring,2,0);
+    lv_obj_set_style_border_color(ring,lv_color_hex(ring_col),0);
+    box(86,119,68,2,LINE,0);
+    box(119,86,2,68,LINE,0);
+    lv_obj_t *inner=box(109,109,22,22,PALE,11);
+    lv_obj_set_style_border_width(inner,1,0);
+    lv_obj_set_style_border_color(inner,lv_color_hex(ph==P_CAL_DONE?LIME:CYAN),0);
+    int16_t bx=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_x * 28.0f));
+    int16_t by=(int16_t)(114 + (int)lroundf(m->imu_flat_cal.bubble_y * 28.0f));
+    bool centered=hypotf(m->imu_flat_cal.bubble_x,m->imu_flat_cal.bubble_y)<=0.35f;
+    uint32_t bcol=(ph==P_CAL_DONE || centered)?LIME:busy?CYAN:PINK;
+    cal_bubble=box(bx,by,12,12,bcol,6);
+    cal_drawn_bx=bx;cal_drawn_by=by;cal_drawn_col=bcol;
+    cal_active=true;
+    if(ph==P_CAL_DONE){
+        center(170,"校准完成",&p_font_20,LIME);
+        center(196,onboard?"水平已归零，现在去玩迷宫":"已保存，所有体感玩法生效",&p_font_16,MUTED);
+        button_at(24,224,192,30,m->focus==0,onboard?"开始重力迷宫":"完成",true);
+        button_at(24,258,192,28,m->focus==1,"重新校准",true);
+        nav_hint();
+        return;
+    }
+    if(ph==P_CAL_SETTLING){
+        center(174,"请松手，保持平放",&p_font_20,CYAN);
+        lv_obj_t *track=box(32,208,176,12,LINE,6);
+        cal_bar_fill=box_in(track,0,0,0,12,CYAN,6);
+        cal_drawn_bar_w=0;
+        center(232,"即将开始采样，请勿触碰",&p_font_16,MUTED);
+        footer("屏幕朝上平放桌面");
+        return;
+    }
+    if(ph==P_CAL_SAMPLING){
+        center(174,"正在校准，请勿触碰",&p_font_20,CYAN);
+        lv_obj_t *track=box(32,208,176,12,LINE,6);
+        int16_t bw=(int16_t)((176u * (unsigned)m->imu_flat_cal.progress_pct) / 100u);
+        cal_bar_fill=box_in(track,0,0,bw,12,CYAN,6);
+        cal_drawn_bar_w=bw;
+        center(232,"约 2 秒自动完成",&p_font_16,MUTED);
+        footer("保持屏幕朝上平放");
+        return;
+    }
+    if(m->imu_flat_cal.moved_warning)center(168,"检测到晃动，请放平重试",&p_font_20,PINK);
+    else if(m->imu_flat_cal.not_flat_warning || m->imu_flat_cal.error_warning)center(168,"未放平，请屏幕朝上平放",&p_font_20,PINK);
+    else center(168,"屏幕朝上平放桌面",&p_font_20,INK);
+    center(195,(!onboard && m->imu_cal.valid)?"已校准 · 放平后点击重校":"放平后按最下方键开始",&p_font_16,MUTED);
+    if(!onboard && m->imu_cal.valid){
+        button_at(24,224,192,30,m->focus==0,"开始校准",true);
+        button_at(24,258,192,28,m->focus==1,"恢复默认校准",true);
+        nav_hint();
+    }else{
+        button_at(24,232,192,38,m->focus==0,"开始校准",true);
+        footer(onboard?"放平后按下键开始":"放平后按最下方键开始");
+    }
+}
 static void controller_play(const p_model_t *m,uint64_t now) {
     const p_pad_view_t *v=&m->pad;
     if(v->slot && v->layout.count){widget_screen(m,now);return;}
@@ -782,22 +1146,22 @@ static void controller_play(const p_model_t *m,uint64_t now) {
         }
         if(m->sensor==P_SENSOR_STARTING){center(142,"正在检测体感",&p_font_24,INK);footer("下键返回");return;}
         if(v->failed){center(134,"正在重试蓝牙",&p_font_24,PINK);footer("下键返回");return;}
-        text(8,84,224,"进入 AI PASSPORT 官网",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
-        text(8,112,224,"体感游戏专区",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
-        text(8,140,224,"点击「连接手柄」并选择",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        lv_obj_t *guide=text(6,80,228,"进入 AI PASSPORT 官网\n或 APP 体感游戏专区\n点击「连接手柄」并选择",&p_font_20,INK,LV_TEXT_ALIGN_CENTER);
+        lv_obj_set_style_text_line_space(guide,7,0);
         cut_frame(16,176,208,52,CYAN,2);
         center(186,v->advertising?v->name:"正在开启蓝牙",&p_font_24,CYAN);
-        center(242,"需电脑 Chrome / Edge",&p_font_16,MUTED);
+        center(242,"支持电脑网页 / 安卓 APP",&p_font_16,MUTED);
         footer("下键返回");return;
     }
     static const char *const modes[]={"挥拍模式","驾驶模式","驾驶模式","体感模式"};
-    char player[16];snprintf(player,sizeof player,"P%u 已连接",v->slot);
-    center(89,v->has_screen?v->screen.line[0]:player,&p_font_20,INK);
-    const char *value=v->has_screen?v->screen.line[1]:modes[v->mode<4?v->mode:3];
+    char player[16],line0[48],line1[48],line2[48];
+    snprintf(player,sizeof player,"P%u 已连接",v->slot);
+    center(89,v->has_screen?p_pad_zh_text(v->screen.line[0],line0,sizeof line0):player,&p_font_20,INK);
+    const char *value=v->has_screen?p_pad_zh_text(v->screen.line[1],line1,sizeof line1):modes[v->mode<4?v->mode:3];
     cut_frame(14,126,212,83,CYAN,2);
     bool score=score_value(value);
     center(score?141:153,value,score?&p_font_64:&p_font_20,CYAN);
-    const char *hint=v->mode==PAD_COURT && !m->pad_calibrated?"请平放手柄":v->has_screen?v->screen.line[2]:
+    const char *hint=v->mode==PAD_COURT && !m->pad_calibrated?"请平放手柄":v->has_screen?p_pad_zh_text(v->screen.line[2],line2,sizeof line2):
         v->mode==PAD_COURT?"挥动手柄击球":v->mode==PAD_MOTION?"动作由网页识别":"横握，左右倾斜转向";
     center(224,hint,&p_font_20,INK);
     footer("长按下键 3 秒退出");
@@ -805,11 +1169,13 @@ static void controller_play(const p_model_t *m,uint64_t now) {
 }
 
 static void more(const p_model_t *m) {
-    compact_title("更多玩法",m->focus==4);
-    row(0,m->focus,84,38,"声音与屏幕");
-    row(1,m->focus,128,38,"主题");
-    row(2,m->focus,172,56,"通过 APP/小程序\n换一个玩法");
-    row(3,m->focus,234,38,"固件更新");
+    compact_title("更多玩法",m->focus==6);
+    row(0,m->focus,74,32,"声音与屏幕");
+    row(1,m->focus,109,32,"主题");
+    row(2,m->focus,144,32,"体感校准");
+    row(3,m->focus,179,32,"新手教程");
+    row(4,m->focus,214,32,"换一个玩法");
+    row(5,m->focus,249,32,"固件更新");
     nav_hint();
 }
 /* Another firmware replaces this one completely, so the phone installer is
@@ -885,6 +1251,12 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
             drawn_frame(m,now);last_revision=m->revision;return;
         }
         if(m->page==P_BOOT) {boot_update(m,now);return;}
+        if(m->page==P_MAZE && m->revision==last_revision && maze_active){
+            maze_tick_ui(m,now);return;
+        }
+        if(m->page==P_IMU_CAL && m->revision==last_revision && cal_active){
+            imu_cal_tick_ui(m);return;
+        }
         /* Live pad values and the exit bar never rebuild the tree. */
         if(m->page==P_PAD_PLAY && m->revision==last_revision && (widget_on || (exit_fill && battery==last_battery))) {
             if(widget_on)widget_tick(m);
@@ -901,6 +1273,8 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     drawn_sensor=m->sensor;drawn_focus=m->focus;
     lv_obj_clean(root);stroke_used=0;action_count=0;
     exit_fill=NULL;widget_on=false;widget_guard=NULL;widget_cell[0]=NULL;
+    maze_active=false;maze_ball=NULL;maze_tilt_dot=NULL;maze_time_lbl=NULL;maze_cal_fill=NULL;
+    cal_active=false;cal_bubble=NULL;cal_bar_fill=NULL;
     memset(widget_fill,0,sizeof widget_fill);memset(widget_number,0,sizeof widget_number);
     if(!(m->page==P_PAD_PLAY && m->pad.slot && m->pad.layout.count))set_rotation(0);
     lv_image_cache_drop(&avatar_dsc);lv_image_cache_drop(&photo_dsc);
@@ -909,6 +1283,7 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     if(card_page){last_card_revision=card_info.revision;last_card_ble=card_info.ble_ready;}
     switch(m->page){
     case P_HOME:home(m,battery,now);break;
+    case P_WELCOME:welcome(m,battery);break;
     case P_FORTUNE:fortune(m,now);break;
     case P_CARD:card(m);break;
     case P_CARD_CONNECT:card_connect(m);break;
@@ -919,6 +1294,8 @@ void p_ui_render(const p_model_t *m,int battery,bool charging,uint64_t now,bool 
     case P_TIMER_RESET:reset(m);break;
     case P_ALARM:alarm(m);break;
     case P_CONTROLLER:case P_PAD_PLAY:controller_play(m,now);break;
+    case P_MAZE:maze_game(m,now);break;
+    case P_IMU_CAL:imu_cal_page(m);break;
     case P_BOOT:boot(m,now);break;
     case P_MORE:more(m);break;
     case P_UPDATE:case P_INSTALLER:installer(m);break;

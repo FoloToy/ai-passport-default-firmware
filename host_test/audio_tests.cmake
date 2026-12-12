@@ -7,6 +7,7 @@ add_executable(test_audio_owner
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_cues_data.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio_data.c
+    ${CMAKE_CURRENT_LIST_DIR}/../main/passport_rtttl.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_chime.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_chime_data.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/hr_codec.c)
@@ -23,6 +24,7 @@ add_executable(test_boot_audio_data
     ${CMAKE_CURRENT_LIST_DIR}/audio_boot_data_tests.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio_data.c
+    ${CMAKE_CURRENT_LIST_DIR}/../main/passport_rtttl.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/hr_codec.c)
 target_include_directories(test_boot_audio_data PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../main)
 target_compile_options(test_boot_audio_data PRIVATE -Wall -Wextra -Werror)
@@ -44,6 +46,7 @@ add_executable(test_audio_levels
     ${CMAKE_CURRENT_LIST_DIR}/../managed_components/espressif__esp_codec_dev/esp_codec_dev_vol.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_boot_audio_data.c
+    ${CMAKE_CURRENT_LIST_DIR}/../main/passport_rtttl.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_chime.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/passport_chime_data.c
     ${CMAKE_CURRENT_LIST_DIR}/../main/hr_codec.c)

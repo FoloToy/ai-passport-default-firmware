@@ -6,7 +6,7 @@
 #include <string.h>
 
 static p_card_info_t info;
-static bool card_on,fail_init,fail_start,fail_stop,fail_audio_pause,activity;
+static bool card_on,fail_init,fail_start,fail_stop,fail_audio_pause,activity,installer_req;
 static bool pad_on,fail_pad_stop;
 static p_pad_view_t pad_view;
 static unsigned pad_keys;
@@ -19,6 +19,7 @@ bool p_card_stop(void){card_stops++;if(fail_stop)return false;card_on=false;info
 void p_card_snapshot(p_card_info_t*out){*out=info;}
 bool p_card_busy(void){return info.receiving||info.decoding;}
 bool p_card_take_activity(void){bool yes=activity;activity=false;return yes;}
+bool p_card_take_installer_request(void){bool yes=installer_req;installer_req=false;return yes;}
 void p_card_photo_presented(uint32_t gen){assert(card_on&&gen==info.pending_photo_generation);acks++;acknowledged=gen;info.pending_photo_generation=0;}
 bool p_audio_pause(void){return !fail_audio_pause;}
 void p_audio_resume(void){}
@@ -167,4 +168,11 @@ static void motion_inputs(void){
  input(P_MIDDLE,P_RELEASE,150);assert(!last_drive.bytes[13]&&!pad_keys);
  p_runtime_update(&r,221);assert(!last_drive.bytes[14]&&!le16(last_drive.bytes+5));
 }
-int main(void){race_inputs();motion_inputs();connected_dialog_is_once_per_visit_and_consumes_held_keys();shake_page_never_captures_voice();controller_radio_ownership();linked_zone_gets_keys();old_photo_never_ack_new_photo_real_ticket();leave_and_supersede_cannot_false_done();failures_mutual_exclusion_and_sleep_recovery();binding_loss_and_new_session_retry();transfer_wake_and_audio_stop_failure();asynchronous_sync_and_generic_error_are_distinct();final_sleep_guard_consumes_real_activity();puts("runtime: BLE service ownership, photo presentation and sleep passed");return 0;}
+static void remote_installer_entry(void){
+ reset();m.page=P_CARD;installer_req=false;p_runtime_update(&r,20000);assert(card_on);
+ installer_req=true;assert(p_runtime_update(&r,20100));assert(m.page==P_CARD&&p_runtime_busy(&r));
+ p_runtime_update(&r,20200);assert(m.page==P_CARD&&p_runtime_busy(&r));
+ assert(p_runtime_update(&r,20260));assert(m.page==P_INSTALLER&&m.installer_confirmed&&!m.installer_failed);
+ p_runtime_update(&r,20270);assert(!card_on&&!p_runtime_busy(&r));
+}
+int main(void){remote_installer_entry();race_inputs();motion_inputs();connected_dialog_is_once_per_visit_and_consumes_held_keys();shake_page_never_captures_voice();controller_radio_ownership();linked_zone_gets_keys();old_photo_never_ack_new_photo_real_ticket();leave_and_supersede_cannot_false_done();failures_mutual_exclusion_and_sleep_recovery();binding_loss_and_new_session_retry();transfer_wake_and_audio_stop_failure();asynchronous_sync_and_generic_error_are_distinct();final_sleep_guard_consumes_real_activity();puts("runtime: BLE service ownership, photo presentation and sleep passed");return 0;}

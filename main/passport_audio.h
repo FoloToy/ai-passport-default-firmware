@@ -1,11 +1,16 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "passport_cue.h"
 #define P_AUDIO_BYTES 164u
 /* One worker owns every codec operation; APIs below never access hardware. */
 bool p_audio_init(void);
 void p_audio_play(uint8_t volume);
+/* Configures optional custom RTTTL boot music (len=0 restores default boot chime). */
+void p_audio_set_boot_score(const char *rtttl, size_t len);
+/* Plays an RTTTL score immediately as preview on the chime channel. */
+void p_audio_play_score(const char *rtttl, size_t len, uint8_t volume);
 /* A short synthesized cue on the chime channel: replaces a chime/startup and
  * is cancelled by p_audio_stop. */
 void p_audio_cue(p_cue_t cue, uint8_t volume);

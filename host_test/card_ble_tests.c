@@ -158,7 +158,7 @@ int ble_gap_adv_rsp_set_fields(const struct ble_hs_adv_fields *f){
  assert(f->name_is_complete && f->name_len==13 && !memcmp(f->name,"Passport-A12B",13));scan_name++;return 0;
 }
 int ble_gap_security_initiate(uint16_t conn){assert(conn==7);encrypted++;return 0;}
-int ble_gap_update_params(uint16_t conn,const struct ble_gap_upd_params *p){assert(conn==7&&p->itvl_min==12);param_updates++;return 0;}
+int ble_gap_update_params(uint16_t conn,const struct ble_gap_upd_params *p){assert(conn==7&&p->itvl_min==6&&p->itvl_max==12);param_updates++;return 0;}
 int ble_gap_conn_find(uint16_t c,struct ble_gap_conn_desc *d){(void)c;d->peer_id_addr=15;return 0;}
 int ble_store_util_delete_peer(const int *a){return *a!=15;}
 int ble_store_util_status_rr(void *e,void *a){(void)e;(void)a;return 0;}

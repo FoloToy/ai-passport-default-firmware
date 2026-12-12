@@ -91,21 +91,96 @@ static void wechat_code(band_t *band)
     }
 }
 
-static void app_code(band_t *band, const installer_code_t *qr)
+static bool in_round_rect(int px, int py, int x, int y, int w, int h, int r)
 {
-    if (!qr || !qr->modules[0]) return;
-    const int quiet = 4, size = qrcodegen_getSize(qr->modules);
-    const int scale = 184 / (size + quiet * 2);
-    const int width = (size + quiet * 2) * scale;
-    const int x = (240 - width)/2, y = 66 + (184 - width)/2;
-    rect(band, x, y, width, width, 0xffff);
-    for (int row = 0; row < size; ++row) {
-        int top = y + (row + quiet) * scale;
-        if (top >= band->y + band->h || top + scale <= band->y) continue;
-        for (int col = 0; col < size; ++col)
-            if (qrcodegen_getModule(qr->modules, col, row))
-                rect(band, x + (col + quiet)*scale, top, scale, scale, 0);
+    if (px < x || px >= x + w || py < y || py >= y + h) return false;
+    int dx = 0, dy = 0;
+    if (px < x + r) dx = (x + r) - px;
+    else if (px >= x + w - r) dx = px - (x + w - r - 1);
+    if (py < y + r) dy = (y + r) - py;
+    else if (py >= y + h - r) dy = py - (y + h - r - 1);
+    return dx * dx + dy * dy <= r * r;
+}
+
+static void round_rect(band_t *b, int x, int y, int w, int h, int r, uint16_t color)
+{
+    int begin = y > b->y ? y : b->y;
+    int end = y + h < b->y + b->h ? y + h : b->y + b->h;
+    if (begin >= end) return;
+    int x0 = x < 0 ? 0 : x, x1 = x + w > 240 ? 240 : x + w;
+    for (int row = begin; row < end; ++row) {
+        for (int col = x0; col < x1; ++col) {
+            if (in_round_rect(col, row, x, y, w, h, r))
+                b->px[(row - b->y) * 240 + col] = color;
+        }
     }
+}
+
+static bool is_finder_cell(int col, int row, int size)
+{
+    return (col < 7 && row < 7) || (col >= size - 7 && row < 7) || (col < 7 && row >= size - 7);
+}
+
+static void draw_finder(band_t *b, int x, int y, int s, uint16_t dark, uint16_t light)
+{
+    int outer = 7 * s, mid = 5 * s, inner = 3 * s;
+    round_rect(b, x, y, outer, outer, s + 2, dark);
+    round_rect(b, x + s, y + s, mid, mid, s, light);
+    round_rect(b, x + 2 * s, y + 2 * s, inner, inner, s / 2 + 1, dark);
+}
+
+static void app_code(band_t *band, const installer_code_t *qr, palette_t p)
+{
+    if (!qr || !qr->modules[0]) { wechat_code(band); return; }
+    const int size = qrcodegen_getSize(qr->modules);
+    const int scale = size <= 37 ? 4 : (148 / size);
+    const int qr_px = size * scale;
+    const int card_w = 168, card_h = 168;
+    const int card_x = (240 - card_w) / 2, card_y = 67;
+    const int qr_x = card_x + (card_w - qr_px) / 2;
+    const int qr_y = card_y + (card_h - qr_px) / 2;
+
+    /* Subtle viewfinder corner brackets in theme accent outside the card. */
+    const int fx = card_x - 4, fy = card_y - 4, fw = card_w + 8, fh = card_h + 8;
+    const int arm = 14, th = 2;
+    rect(band, fx, fy, arm, th, p.accent);
+    rect(band, fx, fy, th, arm, p.accent);
+    rect(band, fx + fw - arm, fy, arm, th, p.accent);
+    rect(band, fx + fw - th, fy, th, arm, p.accent);
+    rect(band, fx, fy + fh - th, arm, th, p.accent);
+    rect(band, fx, fy + fh - arm, th, arm, p.accent);
+    rect(band, fx + fw - arm, fy + fh - th, arm, th, p.accent);
+    rect(band, fx + fw - th, fy + fh - arm, th, arm, p.accent);
+
+    /* Soft crisp off-white rounded card with 1px subtle border (no harsh raw white box). */
+    const uint16_t paper = 0xf7be;
+    const uint16_t module_ink = (p.bg == 0xff9d) ? 0x2926 : 0x08a3;
+    round_rect(band, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 15, p.line);
+    round_rect(band, card_x, card_y, card_w, card_h, 14, paper);
+
+    /* Crisp QR data modules (finder corners rendered separately with smooth rounded geometry). */
+    for (int row = 0; row < size; ++row) {
+        int top = qr_y + row * scale;
+        if (top >= band->y + band->h || top + scale <= band->y) continue;
+        for (int col = 0; col < size; ++col) {
+            if (is_finder_cell(col, row, size)) continue;
+            if (qrcodegen_getModule(qr->modules, col, row))
+                rect(band, qr_x + col * scale, top, scale, scale, module_ink);
+        }
+    }
+
+    /* Smooth rounded finder patterns at the three QR corners. */
+    draw_finder(band, qr_x, qr_y, scale, module_ink, paper);
+    draw_finder(band, qr_x + (size - 7) * scale, qr_y, scale, module_ink, paper);
+    draw_finder(band, qr_x, qr_y + (size - 7) * scale, scale, module_ink, paper);
+
+    /* Minimalist centered Passport emblem (~2% of QR area, well inside 25% ECC_Q). */
+    const int cx = card_x + card_w / 2, cy = card_y + card_h / 2;
+    round_rect(band, cx - 14, cy - 14, 28, 28, 7, paper);
+    round_rect(band, cx - 11, cy - 11, 22, 22, 5, (p.bg == 0xff9d) ? 0x490a : p.bg);
+    round_rect(band, cx - 7, cy - 7, 14, 14, 4, p.accent);
+    round_rect(band, cx - 5, cy - 5, 10, 10, 3, (p.bg == 0xff9d) ? 0x490a : p.bg);
+    round_rect(band, cx - 2, cy - 2, 4, 4, 1, p.accent);
 }
 
 static void entry(band_t *b, int y, const char *title, bool selected, palette_t p) {
@@ -180,12 +255,12 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
     if(s->updating){update_band(&b,s,p);return;}
     if(!locked(s->status) && s->can_exit){
         bool back=s->show_app_code || s->focus==0 || !app_code_available(s);
-        rect(&b,12,5,54,25,back?p.accent:p.surface);
-        label(&b,19,5,"返回",back?p.action:p.ink);
+        rect(&b,16,8,54,25,back?p.accent:p.surface);
+        label(&b,23,8,"返回",back?p.action:p.ink);
     }
     char id[28];snprintf(id,sizeof id,"设备 %s",s->suffix);
-    label(&b,132,6,id,p.ink);
-    rect(&b,12,32,216,1,p.line);
+    label(&b,128,8,id,p.ink);
+    rect(&b,16,36,208,1,p.line);
     if(s->status==I_UNAVAILABLE){
         label(&b,-1,118,"安装器未就绪",p.accent);
         label(&b,-1,166,"请重新刷入完整固件",p.ink);
@@ -194,16 +269,16 @@ void installer_band(const installer_screen_t *s,int y,int height,uint16_t *pixel
     if(!locked(s->status)){
         if(!s->phone_connected){
             /* Mini program and App share this one screen: same code, same pairing. */
-            label(&b,-1,38,"会完全覆盖当前玩法",p.accent);
-            wechat_code(&b);
-            label(&b,-1,245,"微信扫码，或打开 App",p.ink);
+            label(&b,-1,40,"会完全覆盖当前玩法",p.accent);
+            app_code(&b,s->app_code,p);
+            label(&b,-1,247,"微信扫码，或打开 App",p.ink);
             char connect[64];snprintf(connect,sizeof connect,"在「设备」选尾号 %s",s->suffix);
-            label(&b,-1,270,connect,p.accent);
-            if(s->can_exit)label(&b,-1,295,"下键返回",p.ink);
+            label(&b,-1,271,connect,p.accent);
+            if(s->can_exit)label(&b,-1,296,"下键返回",p.ink);
             return;
         }
         if(s->show_app_code && app_code_available(s)){
-            label(&b,-1,38,"App 安装码",p.accent);app_code(&b,s->app_code);
+            label(&b,-1,38,"App 安装码",p.accent);app_code(&b,s->app_code,p);
             label(&b,-1,255,"在已连接的 App 中",p.ink);
             label(&b,-1,279,"点「扫一扫安装」",p.accent);return;
         }

@@ -1,4 +1,4 @@
-"""Native WenKai: fixed UI20/24, answer32, broad20px Chinese card fallback."""
+"""Native Source Han Sans SC: fixed UI20/24, answer32, broad20px Chinese card fallback."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -75,11 +75,11 @@ def main():
         print(json.dumps({name:{k:(len(v) if k=='codepoints' else v) for k,v in spec.items()}
                           for name,spec in plan.items()},ensure_ascii=False,indent=2));return
     from fontTools.ttLib import TTFont
-    source=ROOT/'assets/fonts/LXGWWenKai-Medium.ttf'
+    source=ROOT/'assets/fonts/SourceHanSansSC-Medium.otf'
     validate_coverage(plan,TTFont(source).getBestCmap())
     converter=ROOT/'tools/node_modules/lv_font_conv/lv_font_conv.js'
-    license=(ROOT/'assets/fonts/LXGW-v1.522-OFL.txt').read_text(encoding='utf-8')
-    manifest={'source':'LXGW WenKai Medium v1.522','derivative_family':'Passport Text',
+    license=(ROOT/'assets/fonts/SourceHanSansSC-v2.005-OFL.txt').read_text(encoding='utf-8')
+    manifest={'source':'Source Han Sans SC Medium v2.005','derivative_family':'Passport Sans',
       'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
       'policy':'Fixed UI native20/24px4bpp; answer-only native32px4bpp; helper16px4bpp; dynamic GB2312 native20px fallback.',
       'dynamic_character_set':'GB2312,7445 characters; no assumption that uploaded names match built-in examples.',
@@ -96,7 +96,7 @@ def main():
                      '--no-kerning','--lv-font-name',name,'-o',str(dest)]
             if spec.get('fallback'):command+=['--lv-fallback',spec['fallback']]
             subprocess.run(command,check=True)
-            combined=f'/* {name}, derived from LXGW WenKai Medium.\nSPDX-License-Identifier: OFL-1.1\n'+license+'\n*/\n'+dest.read_text(encoding='utf-8')
+            combined=f'/* {name}, derived from Source Han Sans SC Medium.\nSPDX-License-Identifier: OFL-1.1\n'+license+'\n*/\n'+dest.read_text(encoding='utf-8')
             dest.write_text('\n'.join(line.rstrip() for line in combined.splitlines() if not line.startswith(' * Opts:')).rstrip()+'\n',encoding='utf-8')
             key='card_20' if name=='p_font_card_20' else str(spec['native_px'])
             manifest['fonts'][key]={**{k:v for k,v in spec.items() if k!='codepoints'},
