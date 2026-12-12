@@ -38,6 +38,8 @@ typedef struct {
 typedef struct {
     bool running, paused, cleared, trap_flash;
     bool zero_valid, rezero_pending, tilt_valid;
+    bool calibrating, cal_from_start, cal_just_finished;
+    uint8_t cal_progress_pct;
     bool new_best;
     bool onboarding;
     uint8_t level, unlocked_level, focus;
@@ -55,6 +57,10 @@ typedef struct {
     uint8_t trail_len;
     float respawn_x, respawn_y;
     uint64_t last_tick_ms, trap_until_ms, zero_toast_until_ms, last_bump_cue_ms;
+    uint64_t cal_start_ms, cal_settle_until_ms, cal_window_start_ms;
+    uint16_t cal_samples;
+    float cal_sum_roll, cal_sum_pitch;
+    float cal_min_roll, cal_max_roll, cal_min_pitch, cal_max_pitch;
 } p_maze_t;
 
 const char *p_maze_row(uint8_t level, uint8_t row);
@@ -69,7 +75,8 @@ typedef enum {
     P_MAZE_EV_NONE = 0,
     P_MAZE_EV_BUMP,
     P_MAZE_EV_TRAP,
-    P_MAZE_EV_CLEAR
+    P_MAZE_EV_CLEAR,
+    P_MAZE_EV_READY
 } p_maze_event_t;
 
 /* Steps physics once for `now`. Returns whether state/UI changed meaningfully. */

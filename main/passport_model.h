@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "passport_pad.h"
 #include "passport_maze.h"
+#include "passport_imu_cal.h"
 #include "passport_answers.h"
 #include "passport_cue.h"
 
@@ -21,8 +22,8 @@ typedef enum { P_HOME, P_FORTUNE, P_WORDS, P_WORD_CARD, P_WORD_STATS,
  P_TIMER_SETTINGS,P_TIMER_FOCUS,P_TIMER_BREAK,P_CARD,P_ALBUM,P_CARD_CONNECT,P_THEMES,P_INSTALLER,P_PAD_PLAY,P_UPDATE,
  /* First Motion boot only: explains the shake before the first draw opens. */
  P_WELCOME,
- P_DOWNLOAD_APP,
- P_MAZE } p_page_t;
+ P_MAZE,
+ P_IMU_CAL } p_page_t;
 typedef enum {P_THEME_CYBER,P_THEME_GREEN,P_THEME_PINK,P_THEME_COUNT} p_theme_t;
 typedef enum {P_LANG_EN=0,P_LANG_ZH=1,P_LANG_COUNT} p_lang_t;
 typedef enum { P_UP, P_DOWN, P_OK } p_key_t;
@@ -127,6 +128,10 @@ typedef struct {
  uint64_t boot_started_ms;
  p_game_t game;
  p_maze_t maze;
+ p_imu_cal_t imu_cal;
+ p_imu_flat_cal_t imu_flat_cal;
+ bool imu_cal_changed;
+ bool imu_cal_onboarding;
  p_ab_t ab;
 } p_model_t;
 
@@ -157,6 +162,8 @@ void p_tick(p_model_t *m, uint64_t now);
 void p_game_tick(p_model_t *m, uint32_t random_value, uint64_t now);
 void p_model_maze_pose(p_model_t *m, float roll, float pitch, bool valid, uint64_t now);
 void p_maze_tick(p_model_t *m, uint64_t now);
+void p_model_imu_cal_sample(p_model_t *m, const float raw_a[3], const float raw_g[3],
+                            float cal_roll, float cal_pitch, bool cal_valid, uint64_t now);
 void p_model_ab_complete(p_model_t *m, uint32_t voiced_ms, int32_t peak_cdbfs, bool mic_error, uint32_t random_value, uint64_t now);
 void p_back(p_model_t *m, uint64_t now);
 unsigned p_menu_count(const p_model_t *m);

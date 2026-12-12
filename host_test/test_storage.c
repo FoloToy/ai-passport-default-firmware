@@ -159,6 +159,19 @@ static void maze_stats_roundtrip(void) {
  assert(restored.maze.total_clears==5 && restored.maze.trap_falls==7);
  identity_survives();
 }
+static void imu_cal_roundtrip(void) {
+ p_model_t m,restored;model(&m,0);assert(p_storage_load(&m,0));
+ m.imu_cal.valid=true;m.imu_cal.has_accel=true;
+ m.imu_cal.accel_bias[0]=0.04f;m.imu_cal.accel_bias[1]=-0.02f;m.imu_cal.accel_bias[2]=0.01f;
+ m.imu_cal.gyro_bias[0]=14.5f;m.imu_cal.gyro_bias[1]=-8.25f;m.imu_cal.gyro_bias[2]=3.0f;
+ m.imu_cal.save_dirty=true;
+ assert(p_storage_save_imu_cal(&m) && !m.imu_cal.save_dirty);
+ power_loss();model(&restored,500);assert(p_storage_load(&restored,500));
+ assert(restored.imu_cal.valid && restored.imu_cal.has_accel);
+ assert(restored.imu_cal.gyro_bias[0]>14.4f && restored.imu_cal.gyro_bias[0]<14.6f);
+ assert(restored.imu_cal.accel_bias[0]>0.039f && restored.imu_cal.accel_bias[0]<0.041f);
+ identity_survives();
+}
 int main(void) {
  const struct { const char *name;void (*run)(void); } tests[]={
   {"first save and alternating records",first_save_and_alternation},
@@ -169,7 +182,8 @@ int main(void) {
   {"NEW_VERSION without erase",new_version_never_erases},
   {"set failure retains previous record",set_failure_keeps_previous_record},
   {"failed reload invalidates stale writer",failed_reload_invalidates_writer},
-  {"maze stats persistence",maze_stats_roundtrip}
+  {"maze stats persistence",maze_stats_roundtrip},
+  {"imu calibration persistence",imu_cal_roundtrip}
  };
  unsigned failed=0;
  for(unsigned i=0;i<sizeof(tests)/sizeof(tests[0]);i++) {

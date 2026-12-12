@@ -49,4 +49,4 @@ python3 scripts/release.py --output-dir release/v0.9.0-preview.2
 
 安装器沿用 SHLcy 与 FoloToy 的协议 4，与手机端通过蓝牙交互、设备端通过 HTTPS 下载。分区表提交前验证文件与应用镜像。传输中断会留在安装模式，手机可以重试。设备身份区保留，对应用映像会占用该物理区域的玩法会提示不兼容。切换玩法可能替换原玩法数据。
 
-[安装器源码](https://github.com/FoloToy/ai-passport-miniapp-installer/tree/127c56bc97b7ea85bf4bfd2b52ce4e2d80a30566) · [官网安卓 App 下载](https://ai-passport.folotoy.cn/tools/web-flasher/)
+[安装器源码](https://github.com/FoloToy/ai-passport-miniapp-installer/tree/127c56bc97b7ea85bf4bfd2b52ce4e2d80a30566) · [官网 App 下载](https://ai-passport.folotoy.com/get-app/)

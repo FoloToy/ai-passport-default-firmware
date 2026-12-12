@@ -82,6 +82,12 @@ void app_main(void){
     uint64_t now=now_ms();p_init(&model,0,0,(uint16_t)p_answer_count,now);
     p_power_init(&power,now);p_runtime_init(&runtime,&model,now);
     model.storage_error=!p_storage_load(&model,now);
+    p_imu_set_calibration(&model.imu_cal);
+    if(model.imu_cal.valid){
+        ESP_LOGI("imu_cal","loaded accel_bias=(%.4f,%.4f,%.4f) gyro_bias=(%.2f,%.2f,%.2f)",
+                 (double)model.imu_cal.accel_bias[0],(double)model.imu_cal.accel_bias[1],(double)model.imu_cal.accel_bias[2],
+                 (double)model.imu_cal.gyro_bias[0],(double)model.imu_cal.gyro_bias[1],(double)model.imu_cal.gyro_bias[2]);
+    }
     ESP_LOGI("maze","boot stats unlocked=%u clears=%lu traps=%lu best=[%lu,%lu,%lu,%lu,%lu,%lu]",
              (unsigned)model.maze.unlocked_level,(unsigned long)model.maze.total_clears,
              (unsigned long)model.maze.trap_falls,
@@ -150,6 +156,7 @@ void app_main(void){
         p_imu_mode_t motion_mode=model.standard_hw?IMU_OFF:shaking_page?IMU_FORTUNE:
             model.page==P_PAD_PLAY?IMU_PAD:
             model.page==P_MAZE?IMU_MAZE:
+            model.page==P_IMU_CAL?IMU_CAL:
             model.page==P_TIMER||model.page==P_ALARM?IMU_TIMER:IMU_OFF;
         p_imu_report_t motion=p_imu_poll(motion_mode);
         if(motion_mode!=IMU_OFF && model.sensor!=motion.status){
@@ -179,7 +186,20 @@ void app_main(void){
             p_model_maze_pose(&model,motion.drive.roll,motion.drive.pitch,motion.drive.axes_valid,now);
             p_maze_tick(&model,now);
             if(model.maze.running && !model.maze.paused && !model.maze.cleared &&
-               (model.maze.vx*model.maze.vx + model.maze.vy*model.maze.vy > 36.0f))activity=true;
+               (model.maze.calibrating || model.maze.vx*model.maze.vx + model.maze.vy*model.maze.vy > 36.0f))activity=true;
+        }
+        if(motion_mode==IMU_CAL && motion.status==P_SENSOR_READY && motion.raw_sample_valid){
+            p_model_imu_cal_sample(&model,motion.raw_accel_g,motion.raw_gyro_dps,
+                                   motion.drive.roll,motion.drive.pitch,motion.drive.axes_valid,now);
+            if(model.imu_flat_cal.phase==P_CAL_SETTLING || model.imu_flat_cal.phase==P_CAL_SAMPLING)activity=true;
+        }
+        if(model.imu_cal_changed){
+            model.imu_cal_changed=false;
+            p_imu_set_calibration(&model.imu_cal);
+            ESP_LOGI("imu_cal","applied valid=%u accel=(%.4f,%.4f,%.4f) gyro=(%.2f,%.2f,%.2f)",
+                     model.imu_cal.valid?1u:0u,
+                     (double)model.imu_cal.accel_bias[0],(double)model.imu_cal.accel_bias[1],(double)model.imu_cal.accel_bias[2],
+                     (double)model.imu_cal.gyro_bias[0],(double)model.imu_cal.gyro_bias[1],(double)model.imu_cal.gyro_bias[2]);
         }
         if(model.page==P_MAZE && model.maze.running && logged_maze_level!=model.maze.level){
             logged_maze_level=model.maze.level;
@@ -269,14 +289,16 @@ void app_main(void){
            bsp_lvgl_suspend(200)){
             if(model.dirty || model.timer_state==P_TIMER_RUNNING)(void)p_storage_save(&model,now);
             if(model.maze.save_dirty)(void)p_storage_save_maze(&model);
+            if(model.imu_cal.save_dirty)(void)p_storage_save_imu_cal(&model);
             bool entered=model.page==P_UPDATE?p_update_enter(model.theme,P_FIRMWARE_VERSION):p_installer_enter(model.theme);
             bsp_lvgl_resume();
             if(!entered){model.installer_failed=true;model.revision++;}
             handoff_ticket=0;
         }
-        if((model.dirty || model.maze.save_dirty)&&now>=next_save){
+        if((model.dirty || model.maze.save_dirty || model.imu_cal.save_dirty)&&now>=next_save){
             bool ok=!model.dirty||p_storage_save(&model,now);
             if(model.maze.save_dirty && !p_storage_save_maze(&model))ok=false;
+            if(model.imu_cal.save_dirty && !p_storage_save_imu_cal(&model))ok=false;
             if(model.storage_error==ok){model.storage_error=!ok;model.revision++;}
             next_save=now+(ok?1000:5000);
         }
@@ -284,7 +306,8 @@ void app_main(void){
         bool busy=held||model.timer_state==P_TIMER_RUNNING||model.alarm_active||p_audio_busy()||
                   model.page==P_BOOT||p_runtime_busy(&runtime);
         if(p_power_update(&power,now,activity,busy)){
-            bool saved=(!model.dirty||p_storage_save(&model,now))&&(!model.maze.save_dirty||p_storage_save_maze(&model));
+            bool saved=(!model.dirty||p_storage_save(&model,now))&&(!model.maze.save_dirty||p_storage_save_maze(&model))&&
+                       (!model.imu_cal.save_dirty||p_storage_save_imu_cal(&model));
             if(saved&&p_imu_stop())p_power_sleep(p_runtime_stop,p_runtime_resume,still_idle,&runtime);
             else {model.storage_error=true;model.revision++;}
             now=now_ms();p_power_defer(&power,now);power.armed=power.neutral=false;previous_brightness=255;
